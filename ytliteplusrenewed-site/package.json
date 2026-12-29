@@ -1,9 +1,0 @@
-{
-  "name": "ytliteplusrenewed-website",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Official YTLitePlusRenewed website",
-  "scripts": {
-    "start": "node server.js"
-  }
-}
