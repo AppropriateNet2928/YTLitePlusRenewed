@@ -1,0 +1,121 @@
+{
+  "name": "YTLitePlusRenewed",
+  "identifier": "com.appropriatenet2928.ytliteplusrenewed",
+  "subtitle": "",
+  "description": "YTLitePlusRenewed - The most feature-rich mod anyone has ever seen. Featuring more tweaks than you can count across every version (each one with more and more tweaks & fixes), and while being completely free, it's a must-have YouTube mod, or that's just my opinion... For more information go to https://ytliteplusrenewed.portbuddy.dev/",
+  "iconURL": "https://ytliteplusrenewed.portbuddy.dev/icon-v2.png",
+  "apps": [
+    {
+      "name": "YTLitePlusRenewed (v1.0)",
+      "bundleIdentifier": "com.google.ios.youtube.ytliteplusrenewed",
+      "developerName": "Appropriate_Net2928",
+      "subtitle": "YTLitePlusRenewed",
+      "localizedDescription": "This is the first ever version. Also too old maybe... (For more information go to https://ytliteplusrenewed.portbuddy.dev/)",
+      "iconURL": "https://ytliteplusrenewed.portbuddy.dev/icon-v2.png",
+      "versions": [
+        {
+          "version": "v1.0",
+          "buildVersion": "v1.0",
+          "downloadURL": "https://github.com/AppropriateNet2928/YTLitePlusRenewed/releases/download/old_version/YTLitePlusRenewed-v1.0.ipa",
+          "size": 126000000
+        }
+      ]
+    },
+    {
+      "name": "YTLitePlusRenewed (v1.1)",
+      "bundleIdentifier": "com.google.ios.youtube.ytliteplusrenewed",
+      "developerName": "Appropriate_Net2928",
+      "subtitle": "YTLitePlusRenewed",
+      "localizedDescription": "This is second version...still old (For more information go to https://ytliteplusrenewed.portbuddy.dev/)",
+      "iconURL": "https://ytliteplusrenewed.portbuddy.dev/icon-v2.png",
+      "versions": [
+        {
+          "version": "v1.1",
+          "buildVersion": "v1.1",
+          "downloadURL": "https://github.com/AppropriateNet2928/YTLitePlusRenewed/releases/download/early_release/YTLitePlusRenewed-v1.1.ipa",
+          "size": 138000000
+        }
+      ]
+    },
+    {
+      "name": "YTLitePlusRenewed (v1.2 Skyrocketed)",
+      "bundleIdentifier": "com.google.ios.youtube.ytliteplusrenewed",
+      "developerName": "Appropriate_Net2928",
+      "subtitle": "YTLitePlusRenewed",
+      "localizedDescription": "This is v1.2. Better than the last one though... (For more information go to https://ytliteplusrenewed.portbuddy.dev/)",
+      "iconURL": "https://ytliteplusrenewed.portbuddy.dev/icon-v2.png",
+      "versions": [
+        {
+          "version": "v1.2 Skyrocketed",
+          "buildVersion": "v1.2",
+          "downloadURL": "https://github.com/AppropriateNet2928/YTLitePlusRenewed/releases/download/v1.2/YTLitePlusRenewed-v1.2.ipa",
+          "size": 132000000
+        }
+      ]
+    },
+    {
+      "name": "YTLitePlusRenewed (v1.3)",
+      "bundleIdentifier": "com.google.ios.youtube.ytliteplusrenewed",
+      "developerName": "Appropriate_Net2928",
+      "subtitle": "YTLitePlusRenewed",
+      "localizedDescription": "This version was the first one to fix the playback issues... Maybe a little newer (For more information go to https://ytliteplusrenewed.portbuddy.dev/)",
+      "iconURL": "https://ytliteplusrenewed.portbuddy.dev/icon-v2.png",
+      "versions": [
+        {
+          "version": "v1.3",
+          "buildVersion": "v1.3",
+          "downloadURL": "https://github.com/AppropriateNet2928/YTLitePlusRenewed/releases/download/v1.3/YTLiteplusRenewed.v1.3.ipa",
+          "size": 133000000
+        }
+      ]
+    },
+    {
+      "name": "YTLitePlusRenewed (v1.4)",
+      "bundleIdentifier": "com.google.ios.youtube.ytliteplusrenewed",
+      "developerName": "Appropriate_Net2928",
+      "subtitle": "YTLitePlusRenewed",
+      "localizedDescription": "This is v1.4. Could've been better...but hey, at least the version was upgraded! (For more information go to https://ytliteplusrenewed.portbuddy.dev/)",
+      "iconURL": "https://ytliteplusrenewed.portbuddy.dev/icon-v2.png",
+      "versions": [
+        {
+          "version": "v1.4",
+          "buildVersion": "v1.4",
+          "downloadURL": "https://github.com/AppropriateNet2928/YTLitePlusRenewed/releases/download/v1.4/YTLitePlusRenewed-v1.4.ipa",
+          "size": 144000000
+        }
+      ]
+    },
+    {
+      "name": "YTLitePlusRenewed (v1.5)",
+      "bundleIdentifier": "com.google.ios.youtube.ytliteplusrenewed",
+      "developerName": "Appropriate_Net2928",
+      "subtitle": "YTLitePlusRenewed",
+      "localizedDescription": "This is v1.5. Very recent, still usable...but... (For more information go to https://ytliteplusrenewed.portbuddy.dev/)",
+      "iconURL": "https://ytliteplusrenewed.portbuddy.dev/icon-v2.png",
+      "versions": [
+        {
+          "version": "v1.5",
+          "buildVersion": "v1.5",
+          "downloadURL": "https://github.com/AppropriateNet2928/YTLitePlusRenewed/releases/download/v1.5/YTLitePlusRenewed-v1.5.ipa",
+          "size": 341000000
+        }
+      ]
+    },
+    {
+      "name": "YTLitePlusRenewed (v1.6)",
+      "bundleIdentifier": "com.google.ios.youtube.ytliteplusrenewed",
+      "developerName": "Appropriate_Net2928",
+      "subtitle": "YTLitePlusRenewed",
+      "localizedDescription": "This is the latest version yet...Lots of fixes, upgrades, but still with business to finish... (For more information go to https://ytliteplusrenewed.portbuddy.dev/)",
+      "iconURL": "https://ytliteplusrenewed.portbuddy.dev/icon-v2.png",
+      "versions": [
+        {
+          "version": "v1.6",
+          "buildVersion": "v1.6",
+          "downloadURL": "https://github.com/AppropriateNet2928/YTLitePlusRenewed/releases/download/v1.6/YTLitePlusRenewed-v1.6.ipa",
+          "size": 157000000
+        }
+      ]
+    }
+  ]
+}
