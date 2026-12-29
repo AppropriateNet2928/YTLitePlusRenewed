@@ -1,0 +1,234 @@
+:root {
+    color-scheme: dark;
+    font-family: "Noteworthy", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-synthesis: weight;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    color: #fff;
+    background:
+        radial-gradient(ellipse at 14% 12%, rgba(255, 35, 70, .72), transparent 48%),
+        radial-gradient(ellipse at 85% 82%, rgba(220, 20, 55, .48), transparent 50%),
+        linear-gradient(115deg, #a60927 0%, #700d24 48%, #390b1b 100%);
+    background-attachment: fixed;
+    overflow-x: hidden;
+}
+
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 40%, transparent 15%, rgba(70,0,12,.18) 100%);
+}
+
+.navbar {
+    height: 66px;
+    padding: 0 5%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid rgba(255,255,255,.18);
+    background: rgba(255,255,255,.075);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+}
+
+.brand {
+    color: white;
+    text-decoration: none;
+    font-weight: 750;
+    font-size: 19px;
+    letter-spacing: -.5px;
+}
+
+.brand span {
+    color: #fff;
+}
+
+.nav-label {
+    color: rgba(255,255,255,.78);
+    font-size: 12px;
+    letter-spacing: 1.4px;
+    font-weight: 700;
+}
+
+main {
+    width: min(720px, calc(100% - 36px));
+    margin: 0 auto;
+}
+
+.hero {
+    text-align: center;
+    padding: 70px 0 40px;
+}
+
+.eyebrow, .section-label {
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 2px;
+}
+
+.hero h1 {
+    margin: 16px 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 15px;
+    font-size: clamp(32px, 7vw, 59px);
+    line-height: 1.12;
+    letter-spacing: -2.5px;
+    font-weight: 850;
+}
+
+.youtube-logo {
+    width: clamp(37px, 6vw, 58px);
+    flex-shrink: 0;
+    color: white;
+}
+
+.title-text {
+    background: linear-gradient(100deg, #fff 5%, #ffe0e5 55%, #fff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.subtitle {
+    color: rgba(255,255,255,.82);
+    font-size: 16px;
+    font-style: italic;
+}
+
+.glass-card, .link-card {
+    background: linear-gradient(125deg,
+        rgba(255,255,255,.19),
+        rgba(255,255,255,.085));
+    border: 1px solid rgba(255,255,255,.24);
+    box-shadow: 0 18px 55px rgba(55,0,12,.16);
+    backdrop-filter: blur(25px);
+    -webkit-backdrop-filter: blur(25px);
+}
+
+.about {
+    padding: 30px 34px;
+    border-radius: 25px;
+}
+
+.about h2 {
+    font-size: 23px;
+    margin: 16px 0 8px;
+}
+
+.about p:not(.section-label) {
+    color: rgba(255,255,255,.94);
+    line-height: 1.75;
+    font-size: 15px;
+}
+
+.about .description {
+    margin-top: 17px;
+}
+
+.community {
+    margin-top: 42px;
+}
+
+.community > .section-label {
+    text-align: center;
+}
+
+.community-intro {
+    color: rgba(255,255,255,.92);
+    line-height: 1.7;
+    font-size: 15px;
+    text-align: center;
+    margin: 15px 0 22px;
+}
+
+.links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.link-card {
+    min-height: 66px;
+    padding: 15px 18px;
+    border-radius: 17px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: white;
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 600;
+    transition: transform .2s ease, background .2s ease,
+                border-color .2s ease;
+}
+
+.link-card:hover {
+    transform: translateY(-3px);
+    background: rgba(255,255,255,.24);
+    border-color: rgba(255,255,255,.48);
+}
+
+.platform-icon {
+    width: 21px;
+    height: 21px;
+    flex-shrink: 0;
+    color: #fff;
+}
+
+.reddit-icon {
+    width: 23px;
+    height: 23px;
+}
+
+.arrow {
+    margin-left: auto;
+    color: rgba(255,255,255,.8);
+}
+
+footer {
+    width: min(720px, calc(100% - 36px));
+    margin: 65px auto 0;
+    padding: 22px 0 30px;
+    border-top: 1px solid rgba(255,255,255,.2);
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    color: rgba(255,255,255,.78);
+    font-size: 12px;
+}
+
+@media (max-width: 560px) {
+    .hero {
+        padding-top: 55px;
+    }
+
+    .hero h1 {
+        letter-spacing: -1.5px;
+        gap: 9px;
+    }
+
+    .about {
+        padding: 25px 23px;
+    }
+
+    .links {
+        grid-template-columns: 1fr;
+    }
+
+    footer {
+        flex-direction: column;
+        text-align: center;
+    }
+}
