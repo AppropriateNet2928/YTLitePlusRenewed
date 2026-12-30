@@ -5,6 +5,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 extern NSNotificationName const YTDMPlaybackStateChangedNotification;
+extern NSNotificationName const YTDMPlaybackDidFinishPlaylistNotification;
 
 @interface YTDMPlaybackSession : NSObject
 
@@ -17,6 +18,7 @@ extern NSNotificationName const YTDMPlaybackStateChangedNotification;
 @property (nonatomic, assign) float playbackRate;
 @property (nonatomic, assign) BOOL isPlaying;
 @property (nonatomic, assign) BOOL repeatEnabled;
+@property (nonatomic, assign, readonly) BOOL isAtEnd;
 
 - (void)playItem:(YTDMDownloadItem *)item inPlaylist:(NSArray<YTDMDownloadItem *> *)playlist index:(NSInteger)index;
 - (void)play;
@@ -26,6 +28,7 @@ extern NSNotificationName const YTDMPlaybackStateChangedNotification;
 - (void)skipSeconds:(NSTimeInterval)seconds;
 - (void)playNext;
 - (void)playPrevious;
+- (void)replayCurrentItem;
 - (void)stop;
 
 // Replaces the playlist while preserving the currently playing item.
@@ -40,6 +43,9 @@ extern NSNotificationName const YTDMPlaybackStateChangedNotification;
 @property (nonatomic, copy, nullable) void (^onDismiss)(void);
 
 - (instancetype)initWithItem:(YTDMDownloadItem *)item inPlaylist:(NSArray<YTDMDownloadItem *> *)playlist index:(NSInteger)index;
++ (void)presentPlaybackQueueFromViewController:(UIViewController *)presenter;
++ (void)installGlobalMiniPlayer;
++ (void)refreshGlobalMiniPlayer;
 
 @end
 
