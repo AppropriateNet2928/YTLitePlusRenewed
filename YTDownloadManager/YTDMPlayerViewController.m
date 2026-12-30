@@ -2,8 +2,10 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <AVKit/AVKit.h>
 #import <objc/runtime.h>
+#import <math.h>
 
 NSNotificationName const YTDMPlaybackStateChangedNotification = @"YTDMPlaybackStateChangedNotification";
+NSNotificationName const YTDMPlaybackDidFinishPlaylistNotification = @"YTDMPlaybackDidFinishPlaylistNotification";
 
 // Borderless button with an enlarged, invisible hit area so flat icons stay
 // easy to tap without drawing any plate behind them.
@@ -15,6 +17,20 @@ NSNotificationName const YTDMPlaybackStateChangedNotification = @"YTDMPlaybackSt
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
     if (self.hitSlop <= 0) return [super pointInside:point withEvent:event];
     return CGRectContainsPoint(CGRectInset(self.bounds, -self.hitSlop, -self.hitSlop), point);
+}
+@end
+
+// A slightly thicker seek track improves visibility without changing UISlider
+// interaction, accessibility, value handling or the existing target actions.
+@interface YTDMPlayerSlider : UISlider
+@end
+
+@implementation YTDMPlayerSlider
+- (CGRect)trackRectForBounds:(CGRect)bounds {
+    CGRect track = [super trackRectForBounds:bounds];
+    track.size.height = 3.0;
+    track.origin.y = CGRectGetMidY(bounds) - 1.5;
+    return track;
 }
 @end
 
@@ -75,6 +91,7 @@ static UIViewController *YTDMParentViewController(id object) {
 @property (nonatomic, copy, readwrite) NSArray<YTDMDownloadItem *> *playlist;
 @property (nonatomic, assign, readwrite) NSInteger currentIndex;
 @property (nonatomic, strong) id timeObserver;
+@property (nonatomic, assign, readwrite) BOOL isAtEnd;
 @end
 
 @implementation YTDMPlaybackSession
@@ -159,6 +176,7 @@ static UIViewController *YTDMParentViewController(id object) {
     self.playlist = playlist ?: @[item];
     self.currentIndex = index;
     self.currentItem = item;
+    self.isAtEnd = NO;
 
     AVPlayerItem *pItem = [AVPlayerItem playerItemWithURL:item.fileURL];
     [self.player replaceCurrentItemWithPlayerItem:pItem];
@@ -172,6 +190,10 @@ static UIViewController *YTDMParentViewController(id object) {
 }
 
 - (void)play {
+    if (self.isAtEnd) {
+        self.isAtEnd = NO;
+        [self.player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    }
     [self.player play];
     self.player.rate = self.playbackRate;
     self.isPlaying = YES;
@@ -203,10 +225,22 @@ static UIViewController *YTDMParentViewController(id object) {
 }
 
 - (void)playNext {
-    if (self.playlist.count <= 1) return;
+    if (self.currentIndex == NSNotFound || self.currentIndex + 1 >= (NSInteger)self.playlist.count) return;
     NSInteger next = self.currentIndex + 1;
-    if (next >= self.playlist.count) next = 0;
     [self playItem:self.playlist[next] inPlaylist:self.playlist index:next];
+}
+
+- (void)playPrevious {
+    if (self.currentIndex == NSNotFound || self.currentIndex <= 0 || self.playlist.count == 0) return;
+    NSInteger previous = self.currentIndex - 1;
+    [self playItem:self.playlist[previous] inPlaylist:self.playlist index:previous];
+}
+
+- (void)replayCurrentItem {
+    if (!self.currentItem) return;
+    self.isAtEnd = NO;
+    [self.player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    [self play];
 }
 
 - (void)setPlaylist:(NSArray<YTDMDownloadItem *> *)playlist {
@@ -240,32 +274,35 @@ static UIViewController *YTDMParentViewController(id object) {
     [[NSNotificationCenter defaultCenter] postNotificationName:YTDMPlaybackStateChangedNotification object:nil];
 }
 
-- (void)playPrevious {
-    if (self.playlist.count <= 1) return;
-    NSTimeInterval cur = CMTimeGetSeconds(self.player.currentTime);
-    if (cur > 3.0) {
-        [self seekTo:0];
-        return;
-    }
-    NSInteger prev = self.currentIndex - 1;
-    if (prev < 0) prev = self.playlist.count - 1;
-    [self playItem:self.playlist[prev] inPlaylist:self.playlist index:prev];
-}
-
 - (void)itemDidFinishPlaying:(NSNotification *)note {
-    if (self.repeatEnabled) {
-        [self seekTo:0];
-        [self play];
-        return;
-    }
-    if (self.currentIndex + 1 < self.playlist.count) {
-        [self playNext];
-    } else {
-        [self pause];
-        [self seekTo:0];
-    }
-}
+    // AVPlayer notifications may arrive away from the main thread. Marshal
+    // session/UI state transitions to main and ignore stale item completions.
+    if (note.object && note.object != self.player.currentItem) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (note.object && note.object != self.player.currentItem) return;
 
+        if (self.repeatEnabled) {
+            [self replayCurrentItem];
+            return;
+        }
+
+        BOOL hasFollowingItem = (self.currentIndex != NSNotFound &&
+                                 self.currentIndex + 1 < (NSInteger)self.playlist.count);
+        if (hasFollowingItem) {
+            // Stop on the completed item. The user explicitly chooses Replay or Next.
+            self.isAtEnd = YES;
+            [self.player pause];
+            self.isPlaying = NO;
+            [self saveCurrentProgress];
+            [self updateNowPlayingInfo];
+            [[NSNotificationCenter defaultCenter] postNotificationName:YTDMPlaybackStateChangedNotification object:nil];
+        } else {
+            // A single item, or the final item in a playlist, closes the player.
+            [self stop];
+            [[NSNotificationCenter defaultCenter] postNotificationName:YTDMPlaybackDidFinishPlaylistNotification object:nil];
+        }
+    });
+}
 - (void)saveCurrentProgress {
     if (!self.currentItem) return;
     NSTimeInterval cur = CMTimeGetSeconds(self.player.currentTime);
@@ -284,6 +321,7 @@ static UIViewController *YTDMParentViewController(id object) {
     [self.player pause];
     [self.player replaceCurrentItemWithPlayerItem:nil];
     self.isPlaying = NO;
+    self.isAtEnd = NO;
     self.currentItem = nil;
     self.playlist = @[];
     self.currentIndex = NSNotFound;
@@ -315,6 +353,7 @@ static UIViewController *YTDMParentViewController(id object) {
 @property (nonatomic, copy) void (^onReorder)(NSInteger from, NSInteger to);
 @property (nonatomic, assign) NSInteger currentIndex;
 @property (nonatomic, copy) NSArray<YTDMDownloadItem *> *items;
+- (void)reloadQueue;
 @end
 
 @implementation YTDMQueueViewController {
@@ -333,6 +372,13 @@ static UIViewController *YTDMParentViewController(id object) {
     _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _table.editing = YES;              // rows show reorder handles
     _table.tableFooterView = [UIView new];
+    UILabel *emptyLabel = [UILabel new];
+    emptyLabel.text = @"Your playback queue is empty.";
+    emptyLabel.textColor = [UIColor secondaryLabelColor];
+    emptyLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
+    emptyLabel.textAlignment = NSTextAlignmentCenter;
+    emptyLabel.numberOfLines = 2;
+    _table.backgroundView = emptyLabel;
     [self.view addSubview:_table];
 
     self.navigationItem.leftBarButtonItem =
@@ -342,6 +388,7 @@ static UIViewController *YTDMParentViewController(id object) {
 }
 
 - (void)closeTapped { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)reloadQueue { [_table reloadData]; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return self.items.count;
@@ -383,8 +430,8 @@ static UIViewController *YTDMParentViewController(id object) {
 }
 
 - (UITableViewCellEditingStyle)tableView:(UITableView *)tableView editingStyleForRowAtIndexPath:(NSIndexPath *)indexPath {
-    return indexPath.row == self.currentIndex ? UITableViewCellEditingStyleNone
-                                              : UITableViewCellEditingStyleDelete;
+    // Queue editing is for reordering only; no nonfunctional delete affordance.
+    return UITableViewCellEditingStyleNone;
 }
 
 - (BOOL)tableView:(UITableView *)tableView shouldIndentWhileEditingRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -394,10 +441,13 @@ static UIViewController *YTDMParentViewController(id object) {
 @end
 
 @interface YTDMPlayerViewController () <UIGestureRecognizerDelegate>
+- (instancetype)initForExistingSession;
 
 @property (nonatomic, strong) YTDMPlaybackSession *session;
 @property (nonatomic, strong) YTDMPlayerSurfaceView *surfaceView;
 @property (nonatomic, strong) UIView *overlayView;
+@property (nonatomic, strong) CAGradientLayer *topShadeLayer;
+@property (nonatomic, strong) CAGradientLayer *bottomShadeLayer;
 
 // Top controls
 @property (nonatomic, strong) YTDMFlatButton *dismissButton;
@@ -434,9 +484,199 @@ static UIViewController *YTDMParentViewController(id object) {
 // never resampled into a plate.
 static const CGFloat YTDMPlaySymbolSize = 34.0;
 static const CGFloat YTDMSkipSymbolSize = 30.0;
-static const CGFloat YTDMStepSymbolSize = 30.0;
+
+@interface YTDMPlayerViewController (YTDMExistingSessionInitializer)
+- (instancetype)initForExistingSession;
+@end
+
+static UIView *YTDMFindPivotBarView(UIView *root) {
+    Class pivotClass = NSClassFromString(@"YTPivotBarView");
+    if (pivotClass && [root isKindOfClass:pivotClass]) return root;
+    for (UIView *child in root.subviews) {
+        UIView *found = YTDMFindPivotBarView(child);
+        if (found) return found;
+    }
+    return nil;
+}
+
+@interface YTDMMainWindowMiniPlayer : UIView <UIGestureRecognizerDelegate>
+@property (nonatomic, strong) UIImageView *thumbnailView;
+@property (nonatomic, strong) YTDMPlayerSurfaceView *videoPreviewView;
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UIButton *playPauseButton;
+@property (nonatomic, strong) UIButton *closeButton;
+@property (nonatomic, strong) UIView *progressTrack;
+@property (nonatomic, strong) UIView *progressFill;
+@property (nonatomic, strong) id timeObserver;
+@property (nonatomic, assign) BOOL playerExpanded;
++ (instancetype)shared;
+- (void)attachToMainWindow;
+- (void)refresh;
+@end
+
+@implementation YTDMMainWindowMiniPlayer
++ (instancetype)shared {
+    static YTDMMainWindowMiniPlayer *view;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ view = [[self alloc] initWithFrame:CGRectZero]; });
+    return view;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.backgroundColor = [UIColor colorWithRed:0.07 green:0.07 blue:0.07 alpha:1.0];
+        self.layer.cornerRadius = 0.0;
+        self.layer.masksToBounds = YES;
+        self.hidden = YES;
+        self.thumbnailView = [UIImageView new];
+        self.thumbnailView.contentMode = UIViewContentModeScaleAspectFill;
+        self.thumbnailView.clipsToBounds = YES;
+        [self addSubview:self.thumbnailView];
+        self.videoPreviewView = [YTDMPlayerSurfaceView new];
+        self.videoPreviewView.playerLayer.player = [YTDMPlaybackSession sharedSession].player;
+        self.videoPreviewView.playerLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
+        self.videoPreviewView.clipsToBounds = YES;
+        [self addSubview:self.videoPreviewView];
+        self.titleLabel = [UILabel new];
+        self.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        self.titleLabel.textColor = UIColor.whiteColor;
+        self.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [self addSubview:self.titleLabel];
+        self.playPauseButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        self.playPauseButton.tintColor = UIColor.whiteColor;
+        self.playPauseButton.accessibilityLabel = @"Pause";
+        [self.playPauseButton setImage:[UIImage systemImageNamed:@"pause.fill"] forState:UIControlStateNormal];
+        [self.playPauseButton addTarget:self action:@selector(togglePlayback) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:self.playPauseButton];
+        self.closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        self.closeButton.tintColor = UIColor.whiteColor;
+        self.closeButton.accessibilityLabel = @"Close mini-player";
+        [self.closeButton setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+        [self.closeButton addTarget:self action:@selector(closePlayback) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:self.closeButton];
+        self.progressTrack = [UIView new];
+        self.progressTrack.backgroundColor = [UIColor colorWithWhite:1 alpha:0.22];
+        [self addSubview:self.progressTrack];
+        self.progressFill = [UIView new];
+        self.progressFill.backgroundColor = [UIColor systemRedColor];
+        [self.progressTrack addSubview:self.progressFill];
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(expandPlayer)];
+        tap.delegate = self;
+        [self addGestureRecognizer:tap];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:YTDMPlaybackStateChangedNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:YTDMPlaybackDidFinishPlaylistNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(attachToMainWindow) name:UIApplicationDidBecomeActiveNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(attachToMainWindow) name:UIDeviceOrientationDidChangeNotification object:nil];
+        __weak typeof(self) weakSelf = self;
+        self.timeObserver = [[YTDMPlaybackSession sharedSession].player addPeriodicTimeObserverForInterval:CMTimeMakeWithSeconds(0.5, NSEC_PER_SEC)
+                                                                                                     queue:dispatch_get_main_queue()
+                                                                                                usingBlock:^(__unused CMTime time) {
+            [weakSelf setNeedsLayout];
+            [weakSelf layoutIfNeeded];
+        }];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat h = CGRectGetHeight(self.bounds), w = CGRectGetWidth(self.bounds);
+    self.thumbnailView.frame = CGRectMake(0, 0, 104, h - 2);
+    self.videoPreviewView.frame = self.thumbnailView.frame;
+    self.titleLabel.frame = CGRectMake(116, 0, MAX(30, w - 220), h - 2);
+    self.playPauseButton.frame = CGRectMake(w - 104, 3, 44, h - 8);
+    self.closeButton.frame = CGRectMake(w - 56, 3, 44, h - 8);
+    self.progressTrack.frame = CGRectMake(0, h - 2, w, 2);
+    NSTimeInterval duration = [YTDMPlaybackSession sharedSession].currentItem.duration;
+    NSTimeInterval current = CMTimeGetSeconds([YTDMPlaybackSession sharedSession].player.currentTime);
+    CGFloat fraction = (duration > 0 && isfinite(current)) ? MIN(1.0, MAX(0.0, current / duration)) : 0.0;
+    self.progressFill.frame = CGRectMake(0, 0, w * fraction, 2);
+}
+- (void)attachToMainWindow {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self attachToMainWindow]; });
+        return;
+    }
+    UIWindow *window = YTDMGetKeyWindow();
+    if (!window) return;
+    if (self.superview != window) [self removeFromSuperview];
+    if (!self.superview) [window addSubview:self];
+    UIEdgeInsets safe = window.safeAreaInsets;
+    CGFloat width = CGRectGetWidth(window.bounds);
+    CGFloat x = 0.0;
+    UIView *pivotBar = YTDMFindPivotBarView(window);
+    CGFloat y;
+    if (pivotBar && !pivotBar.hidden && CGRectGetHeight(pivotBar.bounds) > 0.0) {
+        CGRect barFrame = [pivotBar convertRect:pivotBar.bounds toView:window];
+        y = CGRectGetMinY(barFrame) - 60.0;
+    } else {
+        y = CGRectGetHeight(window.bounds) - safe.bottom - 49.0 - 60.0;
+    }
+    self.frame = CGRectMake(x, MAX(safe.top + 8.0, y), width, 60.0);
+    self.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin;
+    [window bringSubviewToFront:self];
+    [self refresh];
+}
+- (void)refresh {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self refresh]; });
+        return;
+    }
+    if (self.playerExpanded) { self.hidden = YES; return; }
+    YTDMPlaybackSession *session = [YTDMPlaybackSession sharedSession];
+    if (!session.currentItem) { self.hidden = YES; return; }
+    self.titleLabel.text = session.currentItem.title ?: @"";
+    self.thumbnailView.image = [session.currentItem thumbnailImage];
+    self.videoPreviewView.playerLayer.player = session.player;
+    [self.playPauseButton setImage:[UIImage systemImageNamed:(session.isPlaying ? @"pause.fill" : @"play.fill")] forState:UIControlStateNormal];
+    self.playPauseButton.accessibilityLabel = session.isPlaying ? @"Pause" : @"Play";
+    self.hidden = NO;
+    [self setNeedsLayout];
+    [self layoutIfNeeded];
+}
+- (void)expandPlayer {
+    YTDMPlaybackSession *session = [YTDMPlaybackSession sharedSession];
+    if (!session.currentItem) return;
+    self.playerExpanded = YES;
+    self.hidden = YES;
+    UIViewController *presenter = YTDMGetTopMostController();
+    if (!presenter) { self.playerExpanded = NO; self.hidden = NO; return; }
+    YTDMPlayerViewController *player = [[YTDMPlayerViewController alloc] initForExistingSession];
+    [presenter presentViewController:player animated:YES completion:nil];
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    // The title/thumbnail area expands the player; the two transport buttons
+    // must keep their own actions and must not also trigger expansion.
+    return (touch.view == self || touch.view == self.thumbnailView ||
+            [touch.view isDescendantOfView:self.thumbnailView] || touch.view == self.videoPreviewView ||
+            [touch.view isDescendantOfView:self.videoPreviewView] || touch.view == self.titleLabel ||
+            [touch.view isDescendantOfView:self.titleLabel] || touch.view == self.progressTrack);
+}
+- (void)togglePlayback { [[YTDMPlaybackSession sharedSession] togglePlayPause]; [self refresh]; }
+- (void)closePlayback { [[YTDMPlaybackSession sharedSession] stop]; self.hidden = YES; }
+@end
 
 @implementation YTDMPlayerViewController
+
++ (void)installGlobalMiniPlayer { [[YTDMMainWindowMiniPlayer shared] attachToMainWindow]; }
++ (void)refreshGlobalMiniPlayer { [[YTDMMainWindowMiniPlayer shared] refresh]; }
++ (void)hideGlobalMiniPlayer {
+    YTDMMainWindowMiniPlayer *mini = [YTDMMainWindowMiniPlayer shared];
+    mini.playerExpanded = YES;
+    mini.hidden = YES;
+}
++ (void)showGlobalMiniPlayer {
+    YTDMMainWindowMiniPlayer *mini = [YTDMMainWindowMiniPlayer shared];
+    mini.playerExpanded = NO;
+    [mini refresh];
+}
+
+- (instancetype)initForExistingSession {
+    if (self = [super initWithNibName:nil bundle:nil]) {
+        _session = [YTDMPlaybackSession sharedSession];
+        self.modalPresentationStyle = UIModalPresentationFullScreen;
+        self.definesPresentationContext = YES;
+    }
+    return self;
+}
 
 - (instancetype)initWithItem:(YTDMDownloadItem *)item inPlaylist:(NSArray<YTDMDownloadItem *> *)playlist index:(NSInteger)index {
     if (self = [super initWithNibName:nil bundle:nil]) {
@@ -446,6 +686,7 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
         self.modalPresentationStyle = UIModalPresentationFullScreen;
         self.definesPresentationContext = YES;
         [_session playItem:item inPlaylist:playlist index:index];
+        [YTDMPlayerViewController hideGlobalMiniPlayer];
     }
     return self;
 }
@@ -463,6 +704,8 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(syncUI)
                                                  name:YTDMPlaybackStateChangedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(playbackFinishedPlaylist)
+                                                 name:YTDMPlaybackDidFinishPlaylistNotification object:nil];
     [self syncUI];
     [self resetControlsTimer];
 }
@@ -480,8 +723,26 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
     self.overlayView = [UIView new];
     self.overlayView.frame = self.view.bounds;
     self.overlayView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.overlayView.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    self.overlayView.backgroundColor = UIColor.clearColor;
     [self.view addSubview:self.overlayView];
+
+    // Cinematic edge shading keeps the video unobstructed while preserving
+    // contrast for the floating controls at the top and bottom.
+    self.topShadeLayer = [CAGradientLayer layer];
+    self.topShadeLayer.colors = @[(id)[UIColor colorWithWhite:0 alpha:0.72].CGColor,
+                                  (id)[UIColor colorWithWhite:0 alpha:0.0].CGColor];
+    self.topShadeLayer.locations = @[@0.0, @1.0];
+    self.topShadeLayer.startPoint = CGPointMake(0.5, 0.0);
+    self.topShadeLayer.endPoint = CGPointMake(0.5, 1.0);
+    [self.overlayView.layer addSublayer:self.topShadeLayer];
+
+    self.bottomShadeLayer = [CAGradientLayer layer];
+    self.bottomShadeLayer.colors = @[(id)[UIColor colorWithWhite:0 alpha:0.0].CGColor,
+                                     (id)[UIColor colorWithWhite:0 alpha:0.84].CGColor];
+    self.bottomShadeLayer.locations = @[@0.0, @1.0];
+    self.bottomShadeLayer.startPoint = CGPointMake(0.5, 0.0);
+    self.bottomShadeLayer.endPoint = CGPointMake(0.5, 1.0);
+    [self.overlayView.layer addSublayer:self.bottomShadeLayer];
 
     // TOP BAR
     self.dismissButton = [YTDMFlatButton new];
@@ -512,15 +773,13 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
     }
 
     // CENTER CONTROLS
-    // Native SF Symbols, so the transport row matches the proportions and
-    // optical weight of the rest of iOS. The image view is pinned to
-    // UIViewContentModeCenter inside the button's own bounds, so the symbol is
-    // never resampled. All artwork is solid white.
+    // Play, previous and next use native SF Symbols. Skip Back/Forward use
+    // matching custom interval artwork generated below.
     self.playPauseButton  = [self makeTransportIconWithSize:YTDMPlaySymbolSize action:@selector(playPauseTapped)];
     self.skipBackButton   = [self makeSkipIconBack:@selector(skipBackTapped)];
     self.skipForwardButton= [self makeSkipIconForward:@selector(skipFwdTapped)];
-    self.prevButton       = [self makeSystemButton:@"backward.end.fill" size:YTDMStepSymbolSize action:@selector(prevTapped)];
-    self.nextButton       = [self makeSystemButton:@"forward.end.fill"  size:YTDMStepSymbolSize action:@selector(nextTapped)];
+    self.prevButton       = [self makeTrackNavigationButtonPrevious:YES action:@selector(prevTapped)];
+    self.nextButton       = [self makeTrackNavigationButtonPrevious:NO action:@selector(nextTapped)];
 
     // Stable per-control identities used for layout persistence keys.
     self.prevButton.tag        = 101;
@@ -536,7 +795,7 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
     [self.overlayView addSubview:self.nextButton];
 
     // BOTTOM CONTROLS
-    self.timeSlider = [UISlider new];
+    self.timeSlider = [YTDMPlayerSlider new];
     self.timeSlider.minimumTrackTintColor = [UIColor whiteColor];
     self.timeSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.3];
     [self.timeSlider setThumbImage:[self makeThumbImage] forState:UIControlStateNormal];
@@ -581,61 +840,73 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    CGFloat w = self.view.bounds.size.width;
-    CGFloat h = self.view.bounds.size.height;
-    CGFloat topSafe = self.view.safeAreaInsets.top ?: 20;
-    CGFloat btmSafe = self.view.safeAreaInsets.bottom ?: 10;
+    CGFloat w = CGRectGetWidth(self.view.bounds);
+    CGFloat h = CGRectGetHeight(self.view.bounds);
+    BOOL landscape = w > h;
+    CGFloat topSafe = MAX(self.view.safeAreaInsets.top, 20.0);
+    CGFloat btmSafe = MAX(self.view.safeAreaInsets.bottom, 10.0);
 
-    // Top: dismiss left, settings right, route picker to its left.
-    CGFloat topSize = 40;
-    self.dismissButton.frame = CGRectMake(12, topSafe + 4, topSize, topSize);
-    self.settingsButton.frame = CGRectMake(w - 12 - topSize, topSafe + 4, topSize, topSize);
+    self.topShadeLayer.frame = CGRectMake(0, 0, w, MAX(150.0, h * 0.30));
+    self.bottomShadeLayer.frame = CGRectMake(0, h * (landscape ? 0.53 : 0.58),
+                                             w, h * (landscape ? 0.47 : 0.42));
+
+    // Header: the AirPlay route picker remains the original AVRoutePickerView,
+    // with its original size, tint, target behaviour and relative placement.
+    CGFloat topSize = 40.0;
+    self.dismissButton.frame = CGRectMake(12.0, topSafe + 4.0, topSize, topSize);
+    self.settingsButton.frame = CGRectMake(w - 12.0 - topSize, topSafe + 4.0, topSize, topSize);
     if (self.routePicker) {
-        self.routePicker.frame = CGRectMake(CGRectGetMinX(self.settingsButton.frame) - 40,
-                                            topSafe + 6, 34, 34);
+        self.routePicker.frame = CGRectMake(CGRectGetMinX(self.settingsButton.frame) - 40.0,
+                                            topSafe + 6.0, 34.0, 34.0);
     }
-    CGFloat titleLeft = CGRectGetMaxX(self.dismissButton.frame) + 6;
-    CGFloat titleRight = self.routePicker ? CGRectGetMinX(self.routePicker.frame) - 6
-                                          : CGRectGetMinX(self.settingsButton.frame) - 6;
-    self.titleLabel.frame = CGRectMake(titleLeft, topSafe + 8,
-                                       MAX(40, titleRight - titleLeft), 32);
+    CGFloat titleLeft = CGRectGetMaxX(self.dismissButton.frame) + 6.0;
+    CGFloat titleRight = self.routePicker ? CGRectGetMinX(self.routePicker.frame) - 6.0
+                                          : CGRectGetMinX(self.settingsButton.frame) - 6.0;
+    self.titleLabel.frame = CGRectMake(titleLeft, topSafe + 8.0,
+                                       MAX(40.0, titleRight - titleLeft), 32.0);
 
-    // Center: large, evenly spaced cluster.
-    CGFloat centerY = h * 0.5;
-    CGFloat playSize = 78;
-    self.playPauseButton.frame = CGRectMake((w - playSize) * 0.5, centerY - playSize * 0.5, playSize, playSize);
+    // Responsive transport row. It remains a clean, floating control cluster
+    // without decorative button plates, and scales down on narrow screens.
+    CGFloat stepSize = 48.0;
+    CGFloat skipSize = 54.0;
+    CGFloat playSize = 76.0;
+    CGFloat gap = 12.0;
+    CGFloat clusterWidth = stepSize * 2.0 + skipSize * 2.0 + playSize + gap * 4.0;
+    CGFloat scale = MIN(1.0, MAX(0.78, (w - 28.0) / clusterWidth));
+    stepSize *= scale;
+    skipSize *= scale;
+    playSize *= scale;
+    gap *= scale;
+    clusterWidth = stepSize * 2.0 + skipSize * 2.0 + playSize + gap * 4.0;
 
-    CGFloat skipSize = 58;
-    CGFloat gap = 18;
-    CGFloat sideWidth = 58;
-    self.skipBackButton.frame   = CGRectMake(CGRectGetMinX(self.playPauseButton.frame) - gap - skipSize,
-                                             centerY - skipSize * 0.5, skipSize, skipSize);
-    self.skipForwardButton.frame = CGRectMake(CGRectGetMaxX(self.playPauseButton.frame) + gap,
-                                             centerY - skipSize * 0.5, skipSize, skipSize);
-    self.prevButton.frame = CGRectMake(CGRectGetMinX(self.skipBackButton.frame) - gap - sideWidth,
-                                       centerY - sideWidth * 0.5, sideWidth, sideWidth);
-    self.nextButton.frame = CGRectMake(CGRectGetMaxX(self.skipForwardButton.frame) + gap,
-                                       centerY - sideWidth * 0.5, sideWidth, sideWidth);
-
-    // Bottom
-    CGFloat btmY = h - btmSafe - 58;
-    self.timeSlider.frame = CGRectMake(16, btmY, w - 32, 28);
-    self.elapsedLabel.frame  = CGRectMake(16, btmY + 24, 70, 20);
-    self.durationLabel.frame = CGRectMake(w - 86, btmY + 24, 70, 20);
-
-    // Bottom cluster, centered horizontally and sitting just under the
-    // elapsed/duration row: loop, speed, aspect(fullscreen).
-    CGFloat optSize = 38;
-    CGFloat optGap = 34;
-    CGFloat clusterWidth = optSize * 3 + optGap * 2;
+    CGFloat centerY = h * (landscape ? 0.46 : 0.48);
     CGFloat clusterX = (w - clusterWidth) * 0.5;
-    CGFloat optY = btmY + 22;
+    self.prevButton.frame = CGRectMake(clusterX, centerY - stepSize * 0.5, stepSize, stepSize);
+    self.skipBackButton.frame = CGRectMake(CGRectGetMaxX(self.prevButton.frame) + gap,
+                                           centerY - skipSize * 0.5, skipSize, skipSize);
+    self.playPauseButton.frame = CGRectMake(CGRectGetMaxX(self.skipBackButton.frame) + gap,
+                                            centerY - playSize * 0.5, playSize, playSize);
+    self.skipForwardButton.frame = CGRectMake(CGRectGetMaxX(self.playPauseButton.frame) + gap,
+                                              centerY - skipSize * 0.5, skipSize, skipSize);
+    self.nextButton.frame = CGRectMake(CGRectGetMaxX(self.skipForwardButton.frame) + gap,
+                                       centerY - stepSize * 0.5, stepSize, stepSize);
 
-    self.repeatButton.frame = CGRectMake(clusterX, optY, optSize, optSize);
-    self.speedButton.frame  = CGRectMake(clusterX + optSize + optGap, optY, optSize, optSize);
-    self.aspectButton.frame  = CGRectMake(clusterX + (optSize + optGap) * 2, optY, optSize, optSize);
+    // Dedicated lower control area: seek bar, timestamps, then the options row.
+    // The spacing is calculated from the bottom safe area in both orientations.
+    CGFloat sliderY = h - btmSafe - 112.0;
+    self.timeSlider.frame = CGRectMake(16.0, sliderY, w - 32.0, 28.0);
+    self.elapsedLabel.frame = CGRectMake(16.0, sliderY + 25.0, 76.0, 19.0);
+    self.durationLabel.frame = CGRectMake(w - 92.0, sliderY + 25.0, 76.0, 19.0);
 
-
+    // Keep Loop's existing size, icon, tint logic and behaviour intact.
+    CGFloat optSize = 38.0;
+    CGFloat optGap = 34.0;
+    CGFloat optionsWidth = optSize * 3.0 + optGap * 2.0;
+    CGFloat optionsX = (w - optionsWidth) * 0.5;
+    CGFloat optionsY = sliderY + 49.0;
+    self.repeatButton.frame = CGRectMake(optionsX, optionsY, optSize, optSize);
+    self.speedButton.frame = CGRectMake(optionsX + optSize + optGap, optionsY, optSize, optSize);
+    self.aspectButton.frame = CGRectMake(optionsX + (optSize + optGap) * 2.0, optionsY, optSize, optSize);
 }
 
 - (void)setupGestures {
@@ -682,11 +953,20 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
         self.elapsedLabel.text = [self formatTime:cur];
         self.durationLabel.text = [self formatTime:dur];
     }
+    [YTDMPlayerViewController refreshGlobalMiniPlayer];
 }
 
 - (void)syncUI {
     self.titleLabel.text = self.session.currentItem.title ?: @"";
-    [self setPlayPauseSymbolPlaying:self.session.isPlaying];
+    if (self.session.isAtEnd) {
+        [self.playPauseButton setImage:[UIImage systemImageNamed:@"arrow.counterclockwise.circle.fill"
+                                                  withConfiguration:[self ytdm_transportSymbolConfigurationWithSize:YTDMPlaySymbolSize]]
+                              forState:UIControlStateNormal];
+        self.playPauseButton.accessibilityLabel = @"Replay video";
+    } else {
+        [self setPlayPauseSymbolPlaying:self.session.isPlaying];
+        self.playPauseButton.accessibilityLabel = self.session.isPlaying ? @"Pause" : @"Play";
+    }
     [self.speedButton setTitle:[NSString stringWithFormat:@"%.2gx", self.session.playbackRate] forState:UIControlStateNormal];
     [self refreshSkipBadges];
     // Loop ON/OFF must be visually distinct. ON uses repeat.1 (repeat-one)
@@ -705,11 +985,15 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
         : [UIColor colorWithWhite:0.8 alpha:1.0];
     // Keep prev/next visible and full-white even when disabled; dim via alpha
     // instead, so they never look like an unmodified stock control.
-    BOOL hasQueue = self.session.playlist.count > 1;
-    self.prevButton.enabled = hasQueue;
-    self.nextButton.enabled = hasQueue;
-    self.prevButton.alpha = hasQueue ? 1.0 : 0.45;
-    self.nextButton.alpha = hasQueue ? 1.0 : 0.45;
+    BOOL hasPrevious = self.session.currentIndex > 0 && self.session.playlist.count > 1;
+    BOOL hasNext = self.session.currentIndex != NSNotFound &&
+                   self.session.currentIndex + 1 < (NSInteger)self.session.playlist.count;
+    self.prevButton.enabled = hasPrevious;
+    self.nextButton.enabled = hasNext;
+    self.prevButton.alpha = hasPrevious ? 1.0 : 0.45;
+    self.nextButton.alpha = hasNext ? 1.0 : 0.45;
+    [self.prevButton setImage:[self trackNavigationImagePrevious:YES enabled:self.prevButton.enabled] forState:UIControlStateNormal];
+    [self.nextButton setImage:[self trackNavigationImagePrevious:NO enabled:self.nextButton.enabled] forState:UIControlStateNormal];
 }
 
 - (void)overlayTapped {
@@ -734,7 +1018,7 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
     }];
 }
 
-- (void)dismissTapped {
+- (void)playbackFinishedPlaylist {
     [self.controlsTimer invalidate];
     if (self.timeObserver) {
         [self.session.player removeTimeObserver:self.timeObserver];
@@ -744,8 +1028,21 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
+- (void)dismissTapped {
+    [self.controlsTimer invalidate];
+    if (self.timeObserver) {
+        [self.session.player removeTimeObserver:self.timeObserver];
+        self.timeObserver = nil;
+    }
+    if (self.onDismiss) self.onDismiss();
+    [self dismissViewControllerAnimated:YES completion:^{
+        [YTDMPlayerViewController showGlobalMiniPlayer];
+    }];
+}
+
 - (void)playPauseTapped {
-    [self.session togglePlayPause];
+    if (self.session.isAtEnd) [self.session replayCurrentItem];
+    else [self.session togglePlayPause];
     [self resetControlsTimer];
 }
 
@@ -773,6 +1070,9 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
 
 - (void)repeatTapped {
     self.session.repeatEnabled = !self.session.repeatEnabled;
+    if (self.session.repeatEnabled && self.session.isAtEnd) {
+        [self.session replayCurrentItem];
+    }
     [self syncUI];
     [self resetControlsTimer];
 }
@@ -835,12 +1135,9 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
 // ============================================================================
 // CONTROL ARTWORK
 //
-// The transport controls use native SF Symbols (play.fill, pause.fill,
-// backward.end.fill, forward.end.fill, gobackward.N / goforward.N) instead of
-// hand-drawn UIBezierPath/UIGraphicsImageRenderer artwork. Custom glyphs do not
-// respect SF's proportions or optical weight, which is what made the controls
-// look unnatural. Only the iconography layer changed: layout, hitSlop, press
-// feedback, hit areas and behaviour are exactly as before.
+// Play, previous and next retain native SF Symbols. Skip Back/Forward use a
+// custom Retina-rendered circular arrow and interval label so all four values
+// have consistent geometry in both directions.
 // ============================================================================
 
 - (UIImageSymbolConfiguration *)ytdm_transportSymbolConfigurationWithSize:(CGFloat)size {
@@ -889,8 +1186,8 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
                           forState:UIControlStateNormal];
 }
 
-// Skip controls. The interval is baked into the symbol name, so 5 / 10 / 15 /
-// 20 seconds are readable straight from the button with no custom drawing.
+// Skip controls. Each side reads its own persisted interval and draws the
+// selected number into its own circular-arrow glyph.
 - (YTDMFlatButton *)makeSkipIconBack:(SEL)action  { return [self makeSkipIcon:YES  action:action]; }
 - (YTDMFlatButton *)makeSkipIconForward:(SEL)action { return [self makeSkipIcon:NO action:action]; }
 
@@ -898,8 +1195,7 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
     YTDMFlatButton *btn = [self makeSystemButton:(backwards ? @"gobackward" : @"goforward")
                                            size:YTDMSkipSymbolSize
                                          action:action];
-    // gobackward.20 / goforward.20 do not exist in SF Symbols, so the initial
-    // artwork is resolved through the same fallback refreshSkipBadges uses.
+    // Replace the temporary system glyph with the custom interval artwork.
     [btn setImage:[self ytdm_skipImageBackwards:backwards
                                        seconds:[self currentSkipSecondsBackwards:backwards]]
           forState:UIControlStateNormal];
@@ -911,21 +1207,69 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
     return btn;
 }
 
-- (NSString *)ytdm_skipSymbolNameBackwards:(BOOL)backwards seconds:(NSInteger)seconds {
-    return [NSString stringWithFormat:@"%@.%ld", backwards ? @"gobackward" : @"goforward", (long)seconds];
-}
-
-// gobackward.N / goforward.N only exist for the intervals SF ships. Fall back
-// to the bare symbol for anything else so the button is never blank.
+// Draw the skip glyph ourselves so every supported interval (including 15 and
+// 20 seconds) has identical geometry. Only the artwork changes; the button,
+// hit target, settings keys and seek actions remain the existing ones.
 - (UIImage *)ytdm_skipImageBackwards:(BOOL)backwards seconds:(NSInteger)seconds {
-    UIImageSymbolConfiguration *cfg = [self ytdm_transportSymbolConfigurationWithSize:YTDMSkipSymbolSize];
-    UIImage *image = [UIImage systemImageNamed:[self ytdm_skipSymbolNameBackwards:backwards seconds:seconds]
-                           withConfiguration:cfg];
-    if (!image) {
-        image = [UIImage systemImageNamed:(backwards ? @"gobackward" : @"goforward")
-                       withConfiguration:cfg];
-    }
-    return image;
+    CGSize canvas = CGSizeMake(64.0, 64.0);
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.scale = UIScreen.mainScreen.scale;
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:canvas format:format];
+
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        CGContextRef context = rendererContext.CGContext;
+        CGContextSaveGState(context);
+        if (backwards) {
+            CGContextTranslateCTM(context, canvas.width, 0.0);
+            CGContextScaleCTM(context, -1.0, 1.0);
+        }
+
+        CGPoint center = CGPointMake(32.0, 32.0);
+        CGFloat radius = 19.5;
+        CGFloat startAngle = (CGFloat)(135.0 * M_PI / 180.0);
+        CGFloat endAngle = (CGFloat)(405.0 * M_PI / 180.0);
+        UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:center
+                                                          radius:radius
+                                                      startAngle:startAngle
+                                                        endAngle:endAngle
+                                                       clockwise:YES];
+        arc.lineWidth = 3.2;
+        arc.lineCapStyle = kCGLineCapRound;
+        arc.lineJoinStyle = kCGLineJoinRound;
+        [[UIColor whiteColor] setStroke];
+        [arc stroke];
+
+        // Tangent-aligned arrow head at the end of the circular stroke.
+        CGPoint tip = CGPointMake(center.x + radius * cos(endAngle),
+                                  center.y + radius * sin(endAngle));
+        CGPoint tangent = CGPointMake(-sin(endAngle), cos(endAngle));
+        CGPoint normal = CGPointMake(-tangent.y, tangent.x);
+        CGPoint base = CGPointMake(tip.x - tangent.x * 8.0, tip.y - tangent.y * 8.0);
+        CGPoint wingA = CGPointMake(base.x + normal.x * 4.8, base.y + normal.y * 4.8);
+        CGPoint wingB = CGPointMake(base.x - normal.x * 4.8, base.y - normal.y * 4.8);
+        UIBezierPath *arrow = [UIBezierPath bezierPath];
+        [arrow moveToPoint:wingA];
+        [arrow addLineToPoint:tip];
+        [arrow addLineToPoint:wingB];
+        arrow.lineWidth = 3.2;
+        arrow.lineCapStyle = kCGLineCapRound;
+        arrow.lineJoinStyle = kCGLineJoinRound;
+        [arrow stroke];
+        CGContextRestoreGState(context);
+
+        NSString *number = [NSString stringWithFormat:@"%ld", (long)seconds];
+        UIFont *font = [UIFont systemFontOfSize:(seconds >= 10 ? 15.0 : 16.0)
+                                         weight:UIFontWeightBold];
+        NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
+        paragraph.alignment = NSTextAlignmentCenter;
+        NSDictionary *attributes = @{
+            NSFontAttributeName: font,
+            NSForegroundColorAttributeName: UIColor.whiteColor,
+            NSParagraphStyleAttributeName: paragraph
+        };
+        [number drawInRect:CGRectMake(14.0, 23.0, 36.0, 20.0) withAttributes:attributes];
+    }];
 }
 
 - (NSInteger)currentSkipSecondsBackwards:(BOOL)backwards {
@@ -983,17 +1327,71 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
 
 - (void)buttonPressedFeedback:(UIButton *)btn {
     btn.layer.masksToBounds = NO;
-    [UIView animateWithDuration:0.10 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
-        btn.transform = CGAffineTransformMakeScale(0.86, 0.86);
-        btn.alpha = 0.55;
+    // Loop is intentionally exempt: preserve its original press treatment.
+    BOOL isLoop = (btn == self.repeatButton);
+    NSTimeInterval duration = isLoop ? 0.10 : 0.12;
+    CGFloat scale = isLoop ? 0.86 : 0.93;
+    CGFloat alpha = isLoop ? 0.55 : 0.76;
+    [UIView animateWithDuration:duration delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
+        btn.transform = CGAffineTransformMakeScale(scale, scale);
+        btn.alpha = alpha;
     } completion:nil];
 }
 
 - (void)buttonReleasedFeedback:(UIButton *)btn {
-    [UIView animateWithDuration:0.16 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
+    NSTimeInterval duration = (btn == self.repeatButton) ? 0.16 : 0.18;
+    [UIView animateWithDuration:duration delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
         btn.transform = CGAffineTransformIdentity;
         btn.alpha = 1.0;
     } completion:nil];
+}
+
+- (UIImage *)trackNavigationImagePrevious:(BOOL)previous enabled:(BOOL)enabled {
+    // A compact, purpose-drawn track-skip glyph; intentionally separate from
+    // the circular 5/10/15/20-second seek controls.
+    CGSize size = CGSizeMake(34.0, 30.0);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    (void)enabled; // UIButton alpha below supplies the disabled-state dimming.
+    UIColor *ink = UIColor.whiteColor;
+    CGContextSetStrokeColorWithColor(ctx, ink.CGColor);
+    CGContextSetFillColorWithColor(ctx, ink.CGColor);
+    CGContextSetLineWidth(ctx, 2.0);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextSetLineJoin(ctx, kCGLineJoinRound);
+    CGFloat barX = previous ? 5.0 : 27.0;
+    CGContextMoveToPoint(ctx, barX, 5.0);
+    CGContextAddLineToPoint(ctx, barX, 25.0);
+    CGContextStrokePath(ctx);
+    UIBezierPath *triangle = [UIBezierPath bezierPath];
+    if (previous) {
+        [triangle moveToPoint:CGPointMake(21.0, 5.0)];
+        [triangle addLineToPoint:CGPointMake(9.0, 15.0)];
+        [triangle addLineToPoint:CGPointMake(21.0, 25.0)];
+    } else {
+        [triangle moveToPoint:CGPointMake(13.0, 5.0)];
+        [triangle addLineToPoint:CGPointMake(25.0, 15.0)];
+        [triangle addLineToPoint:CGPointMake(13.0, 25.0)];
+    }
+    [triangle closePath];
+    [ink setFill];
+    [triangle fill];
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
+- (YTDMFlatButton *)makeTrackNavigationButtonPrevious:(BOOL)previous action:(SEL)action {
+    YTDMFlatButton *button = [YTDMFlatButton new];
+    button.hitSlop = 12.0;
+    button.backgroundColor = UIColor.clearColor;
+    button.tintColor = UIColor.whiteColor;
+    button.accessibilityLabel = previous ? @"Previous video" : @"Next video";
+    [button setImage:[self trackNavigationImagePrevious:previous enabled:YES] forState:UIControlStateNormal];
+    [button addTarget:self action:@selector(buttonPressedFeedback:) forControlEvents:UIControlEventTouchDown];
+    [button addTarget:self action:@selector(buttonReleasedFeedback:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
 }
 
 - (UILabel *)makeLabel {
@@ -1009,6 +1407,9 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
     UIBezierPath *p = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 14, 14)];
     [[UIColor whiteColor] setFill];
     [p fill];
+    [[UIColor colorWithWhite:0 alpha:0.22] setStroke];
+    p.lineWidth = 0.8;
+    [p stroke];
     UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return img;
@@ -1108,39 +1509,42 @@ static const CGFloat YTDMStepSymbolSize = 30.0;
 
 - (void)showQueue {
     [self resetControlsTimer];
-    NSArray<YTDMDownloadItem *> *items = self.session.playlist ?: @[];
-    if (items.count == 0) return;
+    [YTDMPlayerViewController presentPlaybackQueueFromViewController:self];
+}
 
++ (void)presentPlaybackQueueFromViewController:(UIViewController *)presenter {
+    if (!presenter) return;
+
+    YTDMPlaybackSession *session = [YTDMPlaybackSession sharedSession];
     YTDMQueueViewController *queue = [YTDMQueueViewController new];
-    queue.items = items;
-    queue.currentIndex = self.session.currentIndex;
+    queue.items = session.playlist ?: @[];
+    queue.currentIndex = session.currentIndex;
 
-    __weak typeof(self) weakSelf = self;
     __weak YTDMQueueViewController *weakQueue = queue;
-    // Selecting a row re-uses the existing session playback path.
     queue.onSelect = ^(NSInteger index) {
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        if (index < 0 || index >= (NSInteger)items.count) return;
-        [strongSelf.session playItem:items[index] inPlaylist:items index:index];
-        [strongSelf syncUI];
+        NSArray<YTDMDownloadItem *> *currentItems = session.playlist ?: @[];
+        if (index < 0 || index >= (NSInteger)currentItems.count) return;
+        [session playItem:currentItems[index] inPlaylist:currentItems index:index];
+        weakQueue.items = session.playlist;
+        weakQueue.currentIndex = session.currentIndex;
+        [weakQueue reloadQueue];
     };
-    // Reordering writes back into the SAME session playlist, so next/previous
-    // advance through the user's order. Not persisted to the Downloads key.
     queue.onReorder = ^(NSInteger from, NSInteger to) {
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        NSMutableArray<YTDMDownloadItem *> *updated = [items mutableCopy];
+        NSMutableArray<YTDMDownloadItem *> *updated = [session.playlist mutableCopy];
         if (from < 0 || to < 0 || from >= (NSInteger)updated.count || to >= (NSInteger)updated.count) return;
         YTDMDownloadItem *moved = updated[from];
         [updated removeObjectAtIndex:from];
         [updated insertObject:moved atIndex:to];
-        [strongSelf.session setPlaylist:updated];
-        weakQueue.items = updated;
+        [session setPlaylist:updated];
+        weakQueue.items = session.playlist;
+        weakQueue.currentIndex = session.currentIndex;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakQueue reloadQueue];
+        });
     };
 
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:queue];
-    [self presentViewController:nav animated:YES completion:nil];
+    [presenter presentViewController:nav animated:YES completion:nil];
 }
 
 @end
