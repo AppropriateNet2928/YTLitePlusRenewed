@@ -4,6 +4,7 @@
 #import <Photos/Photos.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <substrate.h>
 #import <YouTubeHeader/YTIcon.h>
 #import "YTDMDownloadsManager.h"
 #import "YTDMDownloadsViewController.h"
@@ -4445,6 +4446,18 @@ static NSString * const YTDMPivotIdentifier = @"FEYTDMDownloads";
 static NSString * const YTDMPivotTitle = @"Downloads";
 static const void *YTDMDownloadsAssociation = &YTDMDownloadsAssociation;
 static IMP YTDMPreviousSetPivotRenderer;
+static IMP YTDMPreviousApplyCustomTabs;
+static BOOL YTDMPivotBarHookInstalled;
+static BOOL YTDMTabHelperHookInstalled;
+static BOOL YTDMLaunchObserverInstalled;
+static NSMutableSet<NSString *> *YTDMHookedHostClasses(void) {
+    static NSMutableSet<NSString *> *set;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        set = [NSMutableSet set];
+    });
+    return set;
+}
 // Original implementations are kept in a plain C table keyed by class and
 // selector name. Associated objects cannot hold them: a Class is not an ObjC
 // object type under ARC, and bridging an IMP to id is rejected outright.
@@ -4757,73 +4770,102 @@ static void YTDMTryAttachDownloads(
     }
 }
 
+static void YTDMEnsureDownloadsTabInRenderer(id renderer) {
+
+    if (renderer == nil ||
+        !YTDMDownloadsTabEnabled()) {
+        return;
+    }
+
+    NSString *setterName = nil;
+    NSArray *items =
+        YTDMTabItems(renderer,
+                     &setterName);
+
+    // YouTube also passes placeholder renderers with no tabs yet. Adding the
+    // Downloads item to one leaves a tab bar that only has Downloads in it.
+    if (items.count == 0) {
+        return;
+    }
+
+    BOOL alreadyPresent = NO;
+
+    for (id item in items) {
+        id itemRenderer =
+            YTDMHookedValue(
+                item,
+                @"pivotBarItemRenderer");
+        NSString *identifier =
+            YTDMHookedValue(
+                itemRenderer,
+                @"pivotIdentifier");
+        if ([identifier
+                isEqualToString:
+                    YTDMPivotIdentifier]) {
+            alreadyPresent = YES;
+            break;
+        }
+        id endpoint =
+            YTDMHookedValue(
+                itemRenderer,
+                @"navigationEndpoint");
+        id browseEndpoint =
+            YTDMHookedValue(
+                endpoint,
+                @"browseEndpoint");
+        NSString *browseId =
+            YTDMHookedValue(
+                browseEndpoint,
+                @"browseId");
+        if ([browseId
+                isEqualToString:
+                    YTDMPivotIdentifier]) {
+            alreadyPresent = YES;
+            break;
+        }
+    }
+
+    if (alreadyPresent) {
+        return;
+    }
+
+    id downloadItem =
+        YTDMMakePivotItem();
+
+    if (downloadItem == nil) {
+        return;
+    }
+
+    if ([items
+            isKindOfClass:
+                NSMutableArray.class]) {
+        [(NSMutableArray *)items
+            addObject:downloadItem];
+    } else if (setterName != nil) {
+        NSMutableArray *updated =
+            [items mutableCopy];
+        [updated addObject:downloadItem];
+        SEL setter =
+            NSSelectorFromString(setterName);
+        if ([renderer
+                respondsToSelector:
+                    setter]) {
+            ((void (*)(id, SEL, id))
+                objc_msgSend)(
+                    renderer,
+                    setter,
+                    updated);
+        }
+    }
+}
+
 static void YTDMPivotRendererSet(id receiver,
                                  SEL selector,
                                  id renderer) {
 
+    YTDMEnsureDownloadsTabInRenderer(renderer);
+
     IMP previous = YTDMPreviousSetPivotRenderer;
-
-    if (renderer != nil &&
-        YTDMDownloadsTabEnabled()) {
-
-        NSString *setterName = nil;
-        NSArray *items =
-            YTDMTabItems(renderer,
-                         &setterName);
-
-        if (items != nil) {
-
-            NSMutableArray *filtered =
-                [items mutableCopy];
-
-            BOOL alreadyPresent = NO;
-
-            for (id item in filtered) {
-                NSString *identifier =
-                    YTDMHookedValue(
-                        YTDMHookedValue(
-                            item,
-                            @"pivotBarItemRenderer"),
-                        @"pivotIdentifier");
-                if ([identifier
-                        isEqualToString:
-                            YTDMPivotIdentifier]) {
-                    alreadyPresent = YES;
-                    break;
-                }
-            }
-
-            if (!alreadyPresent) {
-
-                id downloadItem =
-                    YTDMMakePivotItem();
-
-                if (downloadItem != nil) {
-
-                    [filtered addObject:downloadItem];
-
-                    SEL setter =
-                        NSSelectorFromString(setterName);
-
-                    if ([items
-                            isKindOfClass:
-                                NSMutableArray.class]) {
-                        [(NSMutableArray *)items
-                            setArray:filtered];
-                    } else if ([renderer
-                                   respondsToSelector:
-                                       setter]) {
-                        ((void (*)(id, SEL, id))
-                            objc_msgSend)(
-                                renderer,
-                                setter,
-                                filtered);
-                    }
-                }
-            }
-        }
-    }
-
     if (previous != NULL) {
         ((void (*)(id, SEL, id))previous)(
             receiver,
@@ -4832,23 +4874,137 @@ static void YTDMPivotRendererSet(id receiver,
     }
 }
 
-static void YTDMPivotControllerDidLoad(
-    id receiver,
-    SEL selector) {
+static void YTDMApplyCustomTabsHook(id receiver,
+                                    SEL selector,
+                                    id renderer) {
 
-    Class cls = object_getClass(receiver);
-    NSValue *stored = cls == Nil
-        ? nil
-        : YTDMPreviousIMPs()[YTDMOriginalKey(cls, selector)];
-    IMP original = (IMP)[stored pointerValue];
-
-    if (original != NULL && original != (IMP)YTDMPivotControllerDidLoad) {
-        ((void (*)(id, SEL))original)(receiver, selector);
+    IMP previous = YTDMPreviousApplyCustomTabs;
+    if (previous != NULL) {
+        ((void (*)(id, SEL, id))previous)(
+            receiver,
+            selector,
+            renderer);
     }
 
-    if ([receiver isKindOfClass:UIViewController.class]) {
-        YTDMTryAttachDownloads(
-            (UIViewController *)receiver);
+    // Re-append after YTLite/YTPTabHelper finishes filtering or reordering tabs.
+    YTDMEnsureDownloadsTabInRenderer(renderer);
+}
+
+static IMP YTDMOriginalDidLoad[4];
+
+#define YTDM_DID_LOAD(index) \
+static void YTDMPivotControllerDidLoad##index(id receiver, SEL selector) { \
+    IMP original = YTDMOriginalDidLoad[index]; \
+    if (original != NULL) { \
+        ((void (*)(id, SEL))original)(receiver, selector); \
+    } \
+    if ([receiver isKindOfClass:UIViewController.class]) { \
+        YTDMTryAttachDownloads((UIViewController *)receiver); \
+    } \
+}
+
+YTDM_DID_LOAD(0)
+YTDM_DID_LOAD(1)
+YTDM_DID_LOAD(2)
+YTDM_DID_LOAD(3)
+
+static const IMP YTDMDidLoadReplacements[4] = {
+    (IMP)YTDMPivotControllerDidLoad0,
+    (IMP)YTDMPivotControllerDidLoad1,
+    (IMP)YTDMPivotControllerDidLoad2,
+    (IMP)YTDMPivotControllerDidLoad3
+};
+
+static void YTDMInstallTabHooksIfNeeded(void) {
+
+    @synchronized (YTDMPreviousIMPs()) {
+
+        if (!YTDMPivotBarHookInstalled) {
+            Class pivotBarView =
+                NSClassFromString(@"YTPivotBarView");
+
+            SEL rendererSetter =
+                NSSelectorFromString(@"setRenderer:");
+
+            if (pivotBarView != Nil &&
+                [pivotBarView
+                    instancesRespondToSelector:
+                        rendererSetter]) {
+
+                IMP orig = NULL;
+                MSHookMessageEx(
+                    pivotBarView,
+                    rendererSetter,
+                    (IMP)YTDMPivotRendererSet,
+                    &orig);
+
+                if (orig != NULL) {
+                    YTDMPreviousSetPivotRenderer = orig;
+                }
+                YTDMPivotBarHookInstalled = YES;
+            }
+        }
+
+        if (!YTDMTabHelperHookInstalled) {
+            Class tabHelperClass =
+                NSClassFromString(@"YTPTabHelper");
+            SEL applySel =
+                NSSelectorFromString(
+                    @"applyCustomTabsToPivotBarRenderer:");
+
+            if (tabHelperClass != Nil) {
+                Class metaClass = object_getClass(tabHelperClass);
+                if (metaClass != Nil &&
+                    class_getInstanceMethod(metaClass, applySel) != NULL) {
+
+                    IMP orig = NULL;
+                    MSHookMessageEx(
+                        metaClass,
+                        applySel,
+                        (IMP)YTDMApplyCustomTabsHook,
+                        &orig);
+
+                    if (orig != NULL) {
+                        YTDMPreviousApplyCustomTabs = orig;
+                    }
+                    YTDMTabHelperHookInstalled = YES;
+                }
+            }
+        }
+
+        NSArray<NSString *> *hostClasses = @[
+            @"YTAppViewController",
+            @"YTBrowseViewController",
+            @"YTBrowseResponseViewController",
+            @"YTWrapperFlatViewController"
+        ];
+
+        NSMutableSet<NSString *> *hooked =
+            YTDMHookedHostClasses();
+
+        for (NSUInteger index = 0; index < hostClasses.count; index++) {
+
+            NSString *className = hostClasses[index];
+
+            if ([hooked containsObject:className]) {
+                continue;
+            }
+
+            Class hostClass =
+                NSClassFromString(className);
+
+            if (hostClass == Nil) {
+                continue;
+            }
+
+            MSHookMessageEx(
+                hostClass,
+                @selector(viewDidLoad),
+                YTDMDidLoadReplacements[index],
+                &YTDMOriginalDidLoad[index]);
+
+            [hooked addObject:className];
+        }
     }
 }
 
@@ -4869,53 +5025,18 @@ static void YTDMDownloadsTabInit(void) {
                 @"YTDM_ShowDownloadsTab"];
     }
 
-    Class pivotBarView =
-        NSClassFromString(@"YTPivotBarView");
+    YTDMInstallTabHooksIfNeeded();
 
-    SEL rendererSetter =
-        NSSelectorFromString(@"setRenderer:");
-
-    if (pivotBarView == Nil ||
-        ![pivotBarView
-            instancesRespondToSelector:
-                rendererSetter]) {
-        return;
-    }
-
-    YTDMInstallInstanceHook(pivotBarView,
-                            rendererSetter,
-                            (IMP)YTDMPivotRendererSet);
-
-    NSValue *rendererOriginal =
-        YTDMPreviousIMPs()[YTDMOriginalKey(pivotBarView, rendererSetter)];
-
-    if (rendererOriginal == nil) {
-        return;
-    }
-
-    YTDMPreviousSetPivotRenderer =
-        (IMP)[rendererOriginal pointerValue];
-
-    NSArray<NSString *> *hostClasses = @[
-        @"YTAppViewController",
-        @"YTBrowseViewController",
-        @"YTBrowseResponseViewController",
-        @"YTWrapperFlatViewController"
-    ];
-
-    for (NSString *className in hostClasses) {
-
-        Class hostClass =
-            NSClassFromString(className);
-
-        if (hostClass == Nil) {
-            continue;
-        }
-
-        YTDMInstallInstanceHook(
-            hostClass,
-            @selector(viewDidLoad),
-            (IMP)YTDMPivotControllerDidLoad);
+    if (!YTDMLaunchObserverInstalled) {
+        YTDMLaunchObserverInstalled = YES;
+        [[NSNotificationCenter defaultCenter]
+            addObserverForName:
+                UIApplicationDidFinishLaunchingNotification
+                        object:nil
+                         queue:[NSOperationQueue mainQueue]
+                    usingBlock:^(__unused NSNotification *note) {
+                YTDMInstallTabHooksIfNeeded();
+            }];
     }
 }
 
@@ -5438,6 +5559,12 @@ static void YTDMConfigureOverlayButtons(UIView *view) {
 
     %orig;
 
+    // Also called while the view is being freed (window is nil then).
+    // Queuing a block with self at that point crashes when it runs.
+    if (self.window == nil) {
+        return;
+    }
+
     dispatch_async(
         dispatch_get_main_queue(), ^{
             YTDMConfigureOverlayButtons(self);
@@ -5490,6 +5617,12 @@ static void YTDMConfigureOverlayButtons(UIView *view) {
 - (void)didMoveToWindow {
 
     %orig;
+
+    // Also called while the view is being freed (window is nil then).
+    // Queuing a block with self at that point crashes when it runs.
+    if (self.window == nil) {
+        return;
+    }
 
     dispatch_async(
         dispatch_get_main_queue(), ^{
