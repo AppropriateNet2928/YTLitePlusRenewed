@@ -58,14 +58,14 @@ This tweak is developed by PoomSmart. This tweak enables native PiP to the Youtu
 </details>
 
 <details>
-  <summary>YTLIte 6.0 (cracked)</summary>
-  The YTLite 5.2.2 crack is cracked by Spy_G (I think). YTLite is made by dayanch96, eaturing over 100+ customization options.
+  <summary>YTLIte 6.0.3 (cracked)</summary>
+  The YTLite 6.0.3 crack is cracked by @itzzace. YTLite is made by dayanch96, eaturing over 100+ customization options.
 </details>
 
 
 <details>
-  <summary>YTKACE v1.1.7</summary>
-  YTKACE v0.9.3 is developed by @itzzace and it is a very popular tweak meant to be, in fact, a curated FREE replica of YTKillerPlus. This tweak is not affiliated in any way with YTKillerPlus. Moreover, it has a rich amount of features and whatnot! Please fork & star his repo, he deserves it: https://github.com/itzzace/ytkace.
+  <summary>YTKACE v1.3.1</summary>
+  YTKACE v1.3.1 is developed by @itzzace and it is a very popular tweak meant to be, in fact, a curated FREE replica of YTKillerPlus. This tweak is not affiliated in any way with YTKillerPlus. Moreover, it has a rich amount of features and whatnot! Please fork & star his repo, he deserves it: https://github.com/itzzace/ytkace.
 </details>
 
 <details>
@@ -176,7 +176,11 @@ This mod can't be installed using SideStore and it's not my fault.
 
 * Fixing whatever other issues might come down the road!
 
-* Fixing issues with the Downloads tab as per said in v1.6 release.
+* Fixing issues with the Downloads tab as per said in v1.6 release.  (✅)
+
+* Adding the feature to download Shorts in v1.8.
+
+* Adding the feature to download playlists in v1.9.
 
 # Special Thanks
 
@@ -186,7 +190,7 @@ Special thanks to Mark02-2012 for LowContrastMode code!
 
 Special thanks to @Tonwalter888 for helping me with YouFixPlaybackIssues and YTFlags, and YouMod!
 
-Special thanks to @itzzace for YTKACE v1.1.7, YTLPRLoader!
+Special thanks to @itzzace for YTKACE v1.1.7, YTLPRLoader, YTDownloadManager, fixing #16, YTLite 6.0.3 (cracked)!
 
 Special thanks to @candyzp for VolumeVoostYT!
 
