@@ -13,6 +13,7 @@
 @property (nonatomic, strong) UIButton *moreButton;
 @property (nonatomic, strong) UIView *progressTrack;
 @property (nonatomic, strong) UIView *progressFill;
+@property (nonatomic, assign) CGFloat watchedRatio;
 @property (nonatomic, copy, nullable) void (^onMoreTap)(UIView *sourceView);
 - (void)configureWithItem:(YTDMDownloadItem *)item;
 @end
@@ -25,13 +26,23 @@
 
         _cardView = [UIView new];
         _cardView.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
-        _cardView.layer.cornerRadius = 14.0;
-        _cardView.layer.masksToBounds = YES;
+        _cardView.layer.cornerRadius = 16.0;
+        _cardView.layer.masksToBounds = NO;
+        _cardView.layer.borderWidth = 0.5;
+        _cardView.layer.borderColor = [UIColor separatorColor].CGColor;
+        _cardView.layer.shadowColor = [UIColor blackColor].CGColor;
+        _cardView.layer.shadowOpacity = 0.055;
+        _cardView.layer.shadowRadius = 9.0;
+        _cardView.layer.shadowOffset = CGSizeMake(0.0, 3.0);
         [self.contentView addSubview:_cardView];
 
         _thumbnailView = [UIImageView new];
         _thumbnailView.contentMode = UIViewContentModeScaleAspectFill;
         _thumbnailView.clipsToBounds = YES;
+        _thumbnailView.layer.cornerRadius = 14.0;
+        if (@available(iOS 11.0, *)) {
+            _thumbnailView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner;
+        }
         _thumbnailView.backgroundColor = [UIColor tertiarySystemGroupedBackgroundColor];
         [_cardView addSubview:_thumbnailView];
 
@@ -51,7 +62,7 @@
         [_progressTrack addSubview:_progressFill];
 
         _titleLabel = [UILabel new];
-        _titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+        _titleLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightSemibold];
         _titleLabel.textColor = [UIColor labelColor];
         _titleLabel.numberOfLines = 2;
         [_cardView addSubview:_titleLabel];
@@ -62,8 +73,14 @@
         [_cardView addSubview:_metaLabel];
 
         _moreButton = [UIButton buttonWithType:UIButtonTypeSystem];
-        [_moreButton setImage:[UIImage systemImageNamed:@"ellipsis"] forState:UIControlStateNormal];
+        UIImageSymbolConfiguration *moreConfig = [UIImageSymbolConfiguration configurationWithPointSize:15.0
+                                                                                                   weight:UIImageSymbolWeightSemibold];
+        [_moreButton setImage:[UIImage systemImageNamed:@"ellipsis" withConfiguration:moreConfig]
+                     forState:UIControlStateNormal];
         _moreButton.tintColor = [UIColor secondaryLabelColor];
+        _moreButton.backgroundColor = [UIColor tertiarySystemFillColor];
+        _moreButton.layer.cornerRadius = 15.0;
+        _moreButton.clipsToBounds = YES;
         [_moreButton addTarget:self action:@selector(moreTapped) forControlEvents:UIControlEventTouchUpInside];
         [_cardView addSubview:_moreButton];
     }
@@ -83,49 +100,56 @@
 
 - (void)configureWithItem:(YTDMDownloadItem *)item {
     self.titleLabel.text = item.title;
-    self.metaLabel.text = [NSString stringWithFormat:@"%@ • %@", [item formattedFileSize], [item formattedDate]];
+    self.metaLabel.text = [NSString stringWithFormat:@"%@  ·  %@", [item formattedFileSize], [item formattedDate]];
     self.durationBadge.text = [NSString stringWithFormat:@" %@ ", [item formattedDuration]];
     self.qualityBadge.text = [NSString stringWithFormat:@" %@ ", item.qualityLabel ?: (item.isAudio ? @"AUDIO" : @"VIDEO")];
+    self.watchedRatio = item.watchedRatio;
 
     UIImage *thumb = [item thumbnailImage];
     if (thumb) {
         self.thumbnailView.image = thumb;
+        self.thumbnailView.contentMode = UIViewContentModeScaleAspectFill;
+        self.thumbnailView.tintColor = nil;
     } else {
         NSString *iconName = item.isAudio ? @"music.note" : @"play.rectangle.fill";
         self.thumbnailView.image = [UIImage systemImageNamed:iconName];
         self.thumbnailView.tintColor = [UIColor tertiaryLabelColor];
         self.thumbnailView.contentMode = UIViewContentModeCenter;
     }
-
-    if (item.watchedRatio > 0.02 && item.watchedRatio < 0.98) {
-        self.progressTrack.hidden = NO;
-        CGFloat w = self.thumbnailView.bounds.size.width;
-        self.progressTrack.frame = CGRectMake(0, self.thumbnailView.bounds.size.height - 3, w, 3);
-        self.progressFill.frame = CGRectMake(0, 0, w * item.watchedRatio, 3);
-    } else {
-        self.progressTrack.hidden = YES;
-    }
+    [self setNeedsLayout];
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat w = self.contentView.bounds.size.width;
-    CGFloat h = self.contentView.bounds.size.height;
-    self.cardView.frame = CGRectMake(12, 6, w - 24, h - 12);
+    CGFloat w = CGRectGetWidth(self.contentView.bounds);
+    CGFloat h = CGRectGetHeight(self.contentView.bounds);
+    self.cardView.frame = CGRectMake(14.0, 5.0, w - 28.0, h - 10.0);
 
-    CGFloat cardW = self.cardView.bounds.size.width;
-    CGFloat cardH = self.cardView.bounds.size.height;
-    CGFloat thumbW = 120;
+    CGFloat cardW = CGRectGetWidth(self.cardView.bounds);
+    CGFloat cardH = CGRectGetHeight(self.cardView.bounds);
+    CGFloat thumbW = MIN(132.0, MAX(108.0, cardW * 0.32));
+    self.thumbnailView.frame = CGRectMake(0.0, 0.0, thumbW, cardH);
 
-    self.thumbnailView.frame = CGRectMake(0, 0, thumbW, cardH);
-    self.durationBadge.frame = CGRectMake(thumbW - 52, cardH - 22, 48, 18);
-    self.qualityBadge.frame = CGRectMake(4, cardH - 22, 46, 18);
+    CGFloat badgeY = cardH - 24.0;
+    CGFloat qualityW = MAX(46.0, [self.qualityBadge sizeThatFits:CGSizeMake(100.0, 18.0)].width + 8.0);
+    CGFloat durationW = MAX(42.0, [self.durationBadge sizeThatFits:CGSizeMake(80.0, 18.0)].width + 8.0);
+    self.qualityBadge.frame = CGRectMake(7.0, badgeY, qualityW, 18.0);
+    self.durationBadge.frame = CGRectMake(thumbW - durationW - 7.0, badgeY, durationW, 18.0);
 
-    CGFloat infoX = thumbW + 12;
-    CGFloat infoW = cardW - infoX - 36;
-    self.titleLabel.frame = CGRectMake(infoX, 10, infoW, 40);
-    self.metaLabel.frame = CGRectMake(infoX, cardH - 26, infoW, 16);
-    self.moreButton.frame = CGRectMake(cardW - 36, 10, 30, 30);
+    CGFloat infoX = thumbW + 14.0;
+    CGFloat moreSize = 30.0;
+    CGFloat infoW = MAX(40.0, cardW - infoX - moreSize - 18.0);
+    self.titleLabel.frame = CGRectMake(infoX, 13.0, infoW, MAX(38.0, cardH - 43.0));
+    self.metaLabel.frame = CGRectMake(infoX, cardH - 27.0, infoW, 16.0);
+    self.moreButton.frame = CGRectMake(cardW - moreSize - 8.0, 9.0, moreSize, moreSize);
+
+    if (self.watchedRatio > 0.02 && self.watchedRatio < 0.98) {
+        self.progressTrack.hidden = NO;
+        self.progressTrack.frame = CGRectMake(0.0, cardH - 3.0, thumbW, 3.0);
+        self.progressFill.frame = CGRectMake(0.0, 0.0, thumbW * MIN(1.0, MAX(0.0, self.watchedRatio)), 3.0);
+    } else {
+        self.progressTrack.hidden = YES;
+    }
 }
 
 - (void)moreTapped {
@@ -138,7 +162,7 @@
 // DOWNLOADS VIEW CONTROLLER
 // ============================================================================
 
-@interface YTDMDownloadsViewController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout>
+@interface YTDMDownloadsViewController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UIGestureRecognizerDelegate>
 
 @property (nonatomic, strong) UIView *headerView;
 @property (nonatomic, strong) UILabel *headerTitleLabel;
@@ -147,14 +171,9 @@
 @property (nonatomic, strong) UIButton *reorderButton;
 @property (nonatomic, strong) UISegmentedControl *segmentControl;
 @property (nonatomic, strong) UICollectionView *collectionView;
+@property (nonatomic, strong) UILongPressGestureRecognizer *reorderLongPress;
+@property (nonatomic, assign) BOOL isMovingItem;
 @property (nonatomic, strong) UIView *emptyView;
-
-// MiniPlayer
-@property (nonatomic, strong) UIView *miniPlayerView;
-@property (nonatomic, strong) UIImageView *miniThumbView;
-@property (nonatomic, strong) UILabel *miniTitleLabel;
-@property (nonatomic, strong) UIButton *miniPlayPauseButton;
-@property (nonatomic, strong) UIButton *miniCloseButton;
 
 @property (nonatomic, copy) NSArray<YTDMDownloadItem *> *items;
 @property (nonatomic, assign) NSInteger sortIndex; // 0: Newest, 1: Oldest, 2: Name, 3: Size
@@ -231,12 +250,14 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor systemBackgroundColor];
-    self.sortIndex = 0;
+    // Once a manual order has been saved, show it on later visits and launches.
+    NSArray *savedOrder = [[NSUserDefaults standardUserDefaults] arrayForKey:@"YTDM_DownloadsOrder"];
+    self.sortIndex = savedOrder.count > 0 ? 4 : 0;
 
     [self setupHeader];
     [self setupCollectionView];
     [self setupEmptyView];
-    [self setupMiniPlayer];
+    [YTDMPlayerViewController installGlobalMiniPlayer];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadFiles)
                                                  name:YTDMDownloadsLibraryChangedNotification object:nil];
@@ -267,6 +288,8 @@
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold];
     [self.queueButton setImage:[UIImage systemImageNamed:@"list.bullet.rectangle.portrait" withConfiguration:cfg] forState:UIControlStateNormal];
     self.queueButton.tintColor = [UIColor labelColor];
+    self.queueButton.backgroundColor = [UIColor tertiarySystemFillColor];
+    self.queueButton.layer.cornerRadius = 12.0;
     [self.queueButton addTarget:self action:@selector(openQueueTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.headerView addSubview:self.queueButton];
 
@@ -274,6 +297,8 @@
     self.sortButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.sortButton setImage:[UIImage systemImageNamed:@"arrow.up.arrow.down" withConfiguration:cfg] forState:UIControlStateNormal];
     self.sortButton.tintColor = [UIColor labelColor];
+    self.sortButton.backgroundColor = [UIColor tertiarySystemFillColor];
+    self.sortButton.layer.cornerRadius = 12.0;
     [self.sortButton addTarget:self action:@selector(sortTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.headerView addSubview:self.sortButton];
 
@@ -281,6 +306,8 @@
     self.reorderButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.reorderButton setImage:[UIImage systemImageNamed:@"arrow.up.arrow.down.circle" withConfiguration:cfg] forState:UIControlStateNormal];
     self.reorderButton.tintColor = [UIColor labelColor];
+    self.reorderButton.backgroundColor = [UIColor tertiarySystemFillColor];
+    self.reorderButton.layer.cornerRadius = 12.0;
     [self.reorderButton addTarget:self action:@selector(reorderTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.headerView addSubview:self.reorderButton];
 
@@ -294,15 +321,26 @@
 - (void)setupCollectionView {
     UICollectionViewFlowLayout *layout = [UICollectionViewFlowLayout new];
     layout.scrollDirection = UICollectionViewScrollDirectionVertical;
-    layout.minimumLineSpacing = 4;
+    layout.minimumLineSpacing = 5.0;
 
     self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     self.collectionView.backgroundColor = [UIColor systemGroupedBackgroundColor];
     self.collectionView.dataSource = self;
     self.collectionView.delegate = self;
     self.collectionView.alwaysBounceVertical = YES;
+    self.collectionView.contentInset = UIEdgeInsetsMake(4.0, 0.0, 12.0, 0.0);
     [self.collectionView registerClass:[YTDMDownloadCardCell class] forCellWithReuseIdentifier:@"CardCell"];
     [self.view addSubview:self.collectionView];
+
+    // A native-feeling long-press reorder gesture is used instead of enabling
+    // external drag interaction without implementing drag/drop delegates.
+    self.reorderLongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self
+                                                                           action:@selector(handleReorderLongPress:)];
+    self.reorderLongPress.minimumPressDuration = 0.32;
+    self.reorderLongPress.allowableMovement = 12.0;
+    self.reorderLongPress.cancelsTouchesInView = YES;
+    self.reorderLongPress.delegate = self;
+    [self.collectionView addGestureRecognizer:self.reorderLongPress];
 }
 
 - (void)setupEmptyView {
@@ -346,68 +384,28 @@
     ]];
 }
 
-- (void)setupMiniPlayer {
-    self.miniPlayerView = [UIView new];
-    self.miniPlayerView.backgroundColor = [UIColor secondarySystemBackgroundColor];
-    self.miniPlayerView.layer.cornerRadius = 12.0;
-    self.miniPlayerView.layer.shadowColor = [UIColor blackColor].CGColor;
-    self.miniPlayerView.layer.shadowOpacity = 0.15;
-    self.miniPlayerView.layer.shadowRadius = 8.0;
-    self.miniPlayerView.layer.shadowOffset = CGSizeMake(0, 2);
-    self.miniPlayerView.hidden = YES;
-    [self.view addSubview:self.miniPlayerView];
-
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(miniPlayerTapped)];
-    [self.miniPlayerView addGestureRecognizer:tap];
-
-    self.miniThumbView = [UIImageView new];
-    self.miniThumbView.layer.cornerRadius = 8.0;
-    self.miniThumbView.clipsToBounds = YES;
-    self.miniThumbView.contentMode = UIViewContentModeScaleAspectFill;
-    [self.miniPlayerView addSubview:self.miniThumbView];
-
-    self.miniTitleLabel = [UILabel new];
-    self.miniTitleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    self.miniTitleLabel.textColor = [UIColor labelColor];
-    [self.miniPlayerView addSubview:self.miniTitleLabel];
-
-    self.miniPlayPauseButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self.miniPlayPauseButton setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
-    self.miniPlayPauseButton.tintColor = [UIColor labelColor];
-    [self.miniPlayPauseButton addTarget:self action:@selector(miniPlayPauseTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.miniPlayerView addSubview:self.miniPlayPauseButton];
-
-    self.miniCloseButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self.miniCloseButton setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
-    self.miniCloseButton.tintColor = [UIColor secondaryLabelColor];
-    [self.miniCloseButton addTarget:self action:@selector(miniCloseTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.miniPlayerView addSubview:self.miniCloseButton];
-}
-
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    CGFloat w = self.view.bounds.size.width;
-    CGFloat h = self.view.bounds.size.height;
-    CGFloat topSafe = self.view.safeAreaInsets.top ?: 20;
+    CGFloat w = CGRectGetWidth(self.view.bounds);
+    CGFloat h = CGRectGetHeight(self.view.bounds);
+    CGFloat topSafe = self.view.safeAreaInsets.top;
 
-    CGFloat headerH = 88;
-    self.headerView.frame = CGRectMake(0, topSafe, w, headerH);
-    self.headerTitleLabel.frame = CGRectMake(16, 8, 160, 30);
-    self.queueButton.frame = CGRectMake(w - 84, 6, 36, 34);
-    self.sortButton.frame = CGRectMake(w - 44, 6, 36, 34);
-    self.reorderButton.frame = CGRectMake(w - 128, 6, 36, 34);
-    self.segmentControl.frame = CGRectMake(16, 46, w - 32, 32);
+    CGFloat headerH = 92.0;
+    self.headerView.frame = CGRectMake(0.0, topSafe, w, headerH);
+    self.headerTitleLabel.frame = CGRectMake(16.0, 7.0, 160.0, 32.0);
 
-    CGFloat colY = topSafe + headerH + 6;
-    self.collectionView.frame = CGRectMake(0, colY, w, h - colY);
+    CGFloat buttonSize = 36.0;
+    CGFloat buttonGap = 9.0;
+    CGFloat right = w - 14.0;
+    self.sortButton.frame = CGRectMake(right - buttonSize, 5.0, buttonSize, buttonSize);
+    self.queueButton.frame = CGRectMake(right - buttonSize * 2.0 - buttonGap, 5.0, buttonSize, buttonSize);
+    self.reorderButton.frame = CGRectMake(right - buttonSize * 3.0 - buttonGap * 2.0, 5.0, buttonSize, buttonSize);
+    self.segmentControl.frame = CGRectMake(16.0, 48.0, w - 32.0, 32.0);
+
+    CGFloat collectionY = topSafe + headerH + 5.0;
+    self.collectionView.frame = CGRectMake(0.0, collectionY, w, MAX(0.0, h - collectionY));
     self.emptyView.frame = self.collectionView.frame;
 
-    CGFloat btmSafe = self.view.safeAreaInsets.bottom ?: 10;
-    self.miniPlayerView.frame = CGRectMake(12, h - btmSafe - 64, w - 24, 56);
-    self.miniThumbView.frame = CGRectMake(8, 8, 40, 40);
-    self.miniTitleLabel.frame = CGRectMake(56, 18, w - 160, 20);
-    self.miniPlayPauseButton.frame = CGRectMake(w - 96, 13, 30, 30);
-    self.miniCloseButton.frame = CGRectMake(w - 60, 13, 30, 30);
 }
 
 - (void)reloadFiles {
@@ -452,20 +450,10 @@
 }
 
 - (void)openQueueTapped {
-    // The previous implementation looked up a class that does not exist, so
-    // this button silently did nothing. Open the real player instead, which
-    // owns the queue UI and the YTDMPlaybackSession playlist.
-    YTDMPlaybackSession *sess = [YTDMPlaybackSession sharedSession];
-    if (!sess.currentItem) {
-        // Nothing playing yet — start the first item and show its queue.
-        YTDMDownloadItem *first = self.items.firstObject;
-        if (!first) return;
-        sess = [YTDMPlaybackSession sharedSession];
-        [sess playItem:first inPlaylist:self.items index:0];
-    }
-    [self ytdm_presentPlayerForItem:sess.currentItem
-                                playlist:sess.playlist
-                                   index:sess.currentIndex];
+    // Queue is a view of the active playback session, not a shortcut that
+    // starts the first downloaded file. With no active playlist it opens the
+    // same interface in its empty state.
+    [YTDMPlayerViewController presentPlaybackQueueFromViewController:self];
 }
 
 - (void)sortTapped {
@@ -486,36 +474,9 @@
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
-// MiniPlayer
+// The mini-player is hosted by the main YouTube window, not this tab.
 - (void)syncMiniPlayer {
-    YTDMPlaybackSession *sess = [YTDMPlaybackSession sharedSession];
-    if (sess.currentItem && sess.isPlaying) {
-        self.miniPlayerView.hidden = NO;
-        self.miniTitleLabel.text = sess.currentItem.title;
-        self.miniThumbView.image = [sess.currentItem thumbnailImage];
-        NSString *icon = sess.isPlaying ? @"pause.fill" : @"play.fill";
-        [self.miniPlayPauseButton setImage:[UIImage systemImageNamed:icon] forState:UIControlStateNormal];
-    } else {
-        self.miniPlayerView.hidden = YES;
-    }
-}
-
-- (void)miniPlayerTapped {
-    YTDMPlaybackSession *sess = [YTDMPlaybackSession sharedSession];
-    if (!sess.currentItem) return;
-    [self ytdm_presentPlayerForItem:sess.currentItem
-                                playlist:sess.playlist
-                                   index:sess.currentIndex];
-}
-
-- (void)miniPlayPauseTapped {
-    [[YTDMPlaybackSession sharedSession] togglePlayPause];
-    [self syncMiniPlayer];
-}
-
-- (void)miniCloseTapped {
-    [[YTDMPlaybackSession sharedSession] stop];
-    [self syncMiniPlayer];
+    [YTDMPlayerViewController refreshGlobalMiniPlayer];
 }
 
 // CollectionView DataSource & Delegate
@@ -524,7 +485,7 @@
 }
 
 - (CGSize)collectionView:(UICollectionView *)cv layout:(UICollectionViewLayout *)l sizeForItemAtIndexPath:(NSIndexPath *)ip {
-    return CGSizeMake(cv.bounds.size.width, 96);
+    return CGSizeMake(cv.bounds.size.width, 112.0);
 }
 
 - (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
@@ -540,6 +501,10 @@
 }
 
 - (void)collectionView:(UICollectionView *)cv didSelectItemAtIndexPath:(NSIndexPath *)ip {
+    if (self.isReordering) {
+        [cv deselectItemAtIndexPath:ip animated:NO];
+        return;
+    }
     YTDMDownloadItem *item = self.items[ip.item];
     [self ytdm_presentPlayerForItem:item playlist:self.items index:ip.item];
 }
@@ -617,43 +582,111 @@
 }
 
 - (void)collectionView:(UICollectionView *)collectionView moveItemAtIndexPath:(NSIndexPath *)sourceIndexPath toIndexPath:(NSIndexPath *)destinationIndexPath {
-    // Manual ordering for the Downloads tab. Kept in a dedicated persistence
-    // key so it never interferes with the playback queue order.
-    if (!self.isReordering) return;
+    // The collection view animates the move; update only the in-memory model
+    // here. Persistence happens once the gesture finishes, avoiding a library
+    // notification/reload in the middle of the interactive movement.
+    if (!self.isReordering || sourceIndexPath.item >= self.items.count ||
+        destinationIndexPath.item >= self.items.count || sourceIndexPath.item == destinationIndexPath.item) return;
+
     NSMutableArray *downloads = [self.items mutableCopy];
-    if (sourceIndexPath.item < downloads.count && destinationIndexPath.item < downloads.count) {
-        YTDMDownloadItem *item = downloads[sourceIndexPath.item];
-        [downloads removeObjectAtIndex:sourceIndexPath.item];
-        [downloads insertObject:item atIndex:destinationIndexPath.item];
-        self.items = downloads;
-        [[YTDMDownloadsManager sharedManager] setDownloadsOrder:downloads];
-    }
+    YTDMDownloadItem *item = downloads[sourceIndexPath.item];
+    [downloads removeObjectAtIndex:sourceIndexPath.item];
+    [downloads insertObject:item atIndex:destinationIndexPath.item];
+    self.items = downloads;
 }
 
 - (BOOL)collectionView:(UICollectionView *)collectionView canMoveItemAtIndexPath:(NSIndexPath *)indexPath {
-    return self.isReordering; // Order however you want
+    return self.isReordering;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    if (gestureRecognizer != self.reorderLongPress) return YES;
+    if (!self.isReordering) return NO;
+
+    UIView *touchedView = touch.view;
+    while (touchedView && touchedView != self.collectionView) {
+        if ([touchedView isKindOfClass:[UIButton class]]) return NO;
+        touchedView = touchedView.superview;
+    }
+    return YES;
+}
+
+- (void)handleReorderLongPress:(UILongPressGestureRecognizer *)gesture {
+    if (!self.isReordering) return;
+    CGPoint location = [gesture locationInView:self.collectionView];
+
+    switch (gesture.state) {
+        case UIGestureRecognizerStateBegan: {
+            NSIndexPath *indexPath = [self.collectionView indexPathForItemAtPoint:location];
+            if (indexPath && [self collectionView:self.collectionView canMoveItemAtIndexPath:indexPath]) {
+                self.isMovingItem = [self.collectionView beginInteractiveMovementForItemAtIndexPath:indexPath];
+            }
+            break;
+        }
+        case UIGestureRecognizerStateChanged:
+            if (self.isMovingItem) [self.collectionView updateInteractiveMovementTargetPosition:location];
+            break;
+        case UIGestureRecognizerStateEnded:
+            if (self.isMovingItem) {
+                [self.collectionView endInteractiveMovement];
+                self.isMovingItem = NO;
+                [self persistManualOrder];
+            }
+            break;
+        default:
+            if (self.isMovingItem) [self.collectionView cancelInteractiveMovement];
+            self.isMovingItem = NO;
+            break;
+    }
+}
+
+// Preserve the positions of hidden categories when reordering from Videos or
+// Audio. The saved order remains one global Downloads order, not a filter-only
+// list and never the playback queue order.
+- (void)persistManualOrder {
+    YTDMDownloadsManager *manager = [YTDMDownloadsManager sharedManager];
+    NSArray<YTDMDownloadItem *> *allItems = [manager allDownloads];
+    if (self.segmentControl.selectedSegmentIndex == 0) {
+        [manager setDownloadsOrder:self.items];
+        return;
+    }
+
+    NSMutableArray *merged = [allItems mutableCopy];
+    NSMutableArray<NSNumber *> *visiblePositions = [NSMutableArray array];
+    for (NSUInteger index = 0; index < allItems.count; index++) {
+        YTDMDownloadItem *item = allItems[index];
+        BOOL visible = (self.segmentControl.selectedSegmentIndex == 1) ? !item.isAudio : item.isAudio;
+        if (visible) [visiblePositions addObject:@(index)];
+    }
+    NSUInteger count = MIN(visiblePositions.count, self.items.count);
+    for (NSUInteger index = 0; index < count; index++) {
+        merged[visiblePositions[index].unsignedIntegerValue] = self.items[index];
+    }
+    [manager setDownloadsOrder:merged];
 }
 
 - (void)reorderTapped {
     self.isReordering = !self.isReordering;
-    self.collectionView.dragInteractionEnabled = self.isReordering;
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:17
                                                                                       weight:UIImageSymbolWeightSemibold];
     NSString *symbol = self.isReordering ? @"checkmark.circle.fill" : @"arrow.up.arrow.down.circle";
     [self.reorderButton setImage:[UIImage systemImageNamed:symbol withConfiguration:cfg] forState:UIControlStateNormal];
     self.reorderButton.tintColor = self.isReordering ? [UIColor systemBlueColor] : [UIColor labelColor];
+    self.sortButton.enabled = !self.isReordering;
+    self.segmentControl.enabled = !self.isReordering;
 
     if (self.isReordering) {
-        // Custom sort modes would fight the manual order; force the manual one.
-        self.sortIndex = 0;
+        // Sort index 4 means the manager's persisted manual order; the normal
+        // four sort modes remain unchanged and can be selected after exit.
+        self.sortIndex = 4;
         [self reloadFiles];
         UIAlertController *hint = [UIAlertController alertControllerWithTitle:@"Reorder Mode"
-                                                                       message:@"Drag downloads into any order you want.\n\nThis order is saved for the Downloads tab only — your playback queue keeps its own order."
+                                                                       message:@"Touch and hold a download, then drag it to the position you want.\n\nYour order is saved for Downloads only; the playback queue remains independent."
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [hint addAction:[UIAlertAction actionWithTitle:@"Got it" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:hint animated:YES completion:nil];
+        [self presentViewController:hint animated:YES completion:nil];
     } else {
-        [[YTDMDownloadsManager sharedManager] setDownloadsOrder:self.items];
+        [self persistManualOrder];
     }
     [self.collectionView reloadData];
 }
