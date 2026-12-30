@@ -2165,7 +2165,11 @@ YT_SLIDER(@"Visibility", 1, 10, 1, @"This is a slider to set the eye to be less 
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <YTScript/YTScriptRuntime.h>
+
+#import <math.h>
+#import <stdlib.h>
 
 @interface YTReelPlayerViewController : UIViewController
 @end
@@ -2175,23 +2179,34 @@ static char eyeButtonKey;
 static char managedHiddenKey;
 static char previousInteractionKey;
 
-static NSString * const YouHideUINotificationName = @"YouHideUserInterfaceToggleNotification";
+static NSString * const YouHideUINotificationName =
+    @"YouHideUserInterfaceToggleNotification";
+
 static NSInteger const YouHideUIEyeButtonTag = 99999;
 
 @interface UIView (YouHideUserInterface)
+
 @property (nonatomic, strong) UIButton *youHideUI_eyeButton;
+
 - (UIButton *)youHideUI_getOrCreateEyeButtonWithTarget:(id)target action:(SEL)action;
+
 @end
 
 @implementation UIView (YouHideUserInterface)
+
 - (UIButton *)youHideUI_eyeButton {
     return objc_getAssociatedObject(self, &eyeButtonKey);
 }
+
 - (void)setYouHideUI_eyeButton:(UIButton *)button {
-    objc_setAssociatedObject(self, &eyeButtonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(self, &eyeButtonKey, button,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
-- (UIButton *)youHideUI_getOrCreateEyeButtonWithTarget:(id)target action:(SEL)action {
+
+- (UIButton *)youHideUI_getOrCreateEyeButtonWithTarget:(id)target
+                                                action:(SEL)action {
     UIButton *btn = [self viewWithTag:YouHideUIEyeButtonTag];
+
     if (!btn) {
         btn = [UIButton buttonWithType:UIButtonTypeCustom];
         btn.tag = YouHideUIEyeButtonTag;
@@ -2204,34 +2219,55 @@ static NSInteger const YouHideUIEyeButtonTag = 99999;
         btn.layer.shadowOffset = CGSizeMake(0, 1);
         btn.layer.shadowOpacity = 0.75;
         btn.layer.shadowRadius = 2.5;
+
         btn.imageView.contentMode = UIViewContentModeScaleAspectFit;
-        [btn addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+
+        [btn addTarget:target  action:action forControlEvents:UIControlEventTouchUpInside];
+
         [self addSubview:btn];
         self.youHideUI_eyeButton = btn;
     }
+
     return btn;
 }
+
 @end
 
-static CGFloat YouHideUI_GetEyeButtonOpacity() {
-    id val = [[NSUserDefaults standardUserDefaults] objectForKey:@"Visibility"];
-    float opacity = val ? [val floatValue] : 1.0; // 1-10, default is 1 (0.1 opacity)
-    return opacity / 10.0;
+#pragma mark - Shared eye-button helpers
+
+static CGFloat YouHideUI_GetEyeButtonOpacity(void) {
+    id val = [[NSUserDefaults standardUserDefaults]
+              objectForKey:@"Visibility"];
+
+    float opacity = val ? [val floatValue] : 1.0f;
+    if (opacity < 1.0f) opacity = 1.0f;
+    if (opacity > 10.0f) opacity = 10.0f;
+    return opacity / 10.0f;
 }
 
 static void YouHideUIUpdateEyeButton(UIButton *button) {
     if (!button) return;
 
     UIImage *image = nil;
+
     if (@available(iOS 13.0, *)) {
-        image = [UIImage systemImageNamed:gHideUserInterface ? @"eye.slash" : @"eye"];
-        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:27 weight:UIImageSymbolWeightBold];
+        image = [UIImage systemImageNamed:
+                 gHideUserInterface ? @"eye.slash" : @"eye"];
+
+        UIImageSymbolConfiguration *config =
+            [UIImageSymbolConfiguration
+             configurationWithPointSize:27
+             weight:UIImageSymbolWeightBold];
+
         image = [image imageWithConfiguration:config];
     }
+
     [button setImage:image forState:UIControlStateNormal];
+
     button.hidden = NO;
     button.alpha = YouHideUI_GetEyeButtonOpacity();
     button.userInteractionEnabled = YES;
+
     [button.superview bringSubviewToFront:button];
 }
 
@@ -2242,25 +2278,44 @@ static BOOL YouHideUIIsEyeButton(UIView *view) {
 static void YouHideUISetManagedHidden(UIView *view, BOOL hidden) {
     if (!view || YouHideUIIsEyeButton(view)) return;
 
-    NSNumber *managed = objc_getAssociatedObject(view, &managedHiddenKey);
+    NSNumber *managed =
+        objc_getAssociatedObject(view, &managedHiddenKey);
+
     if (hidden) {
         if (!view.hidden && !managed.boolValue) {
-            objc_setAssociatedObject(view, &managedHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            objc_setAssociatedObject(view, &previousInteractionKey, @(view.userInteractionEnabled), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(
+                view, &managedHiddenKey, @YES,
+                OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+            objc_setAssociatedObject(
+                view, &previousInteractionKey,
+                @(view.userInteractionEnabled),
+                OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
             view.hidden = YES;
             view.userInteractionEnabled = NO;
         }
     } else if (managed.boolValue) {
-        NSNumber *previousInteraction = objc_getAssociatedObject(view, &previousInteractionKey);
+        NSNumber *previousInteraction =
+            objc_getAssociatedObject(view, &previousInteractionKey);
+
         view.hidden = NO;
-        view.userInteractionEnabled = previousInteraction ? previousInteraction.boolValue : YES;
-        objc_setAssociatedObject(view, &managedHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(view, &previousInteractionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        view.userInteractionEnabled =
+            previousInteraction ? previousInteraction.boolValue : YES;
+
+        objc_setAssociatedObject(
+            view, &managedHiddenKey, nil,
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+        objc_setAssociatedObject(
+            view, &previousInteractionKey, nil,
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 
 static BOOL YouHideUIIsStructuralView(UIView *view) {
     NSString *className = NSStringFromClass([view class]);
+
     NSArray *structuralNames = @[
         @"PlayerView",
         @"ContentView",
@@ -2274,6 +2329,7 @@ static BOOL YouHideUIIsStructuralView(UIView *view) {
         @"Container",
         @"Cell"
     ];
+
     for (NSString *name in structuralNames) {
         if ([className containsString:name]) return YES;
     }
@@ -2284,9 +2340,14 @@ static BOOL YouHideUIIsStructuralView(UIView *view) {
 }
 
 static BOOL YouHideUIShouldHideControl(UIView *view) {
-    if (!view || YouHideUIIsEyeButton(view) || YouHideUIIsStructuralView(view)) return NO;
+    if (!view ||
+        YouHideUIIsEyeButton(view) ||
+        YouHideUIIsStructuralView(view)) {
+        return NO;
+    }
 
     NSString *className = NSStringFromClass([view class]);
+
     NSArray *controlNames = @[
         @"Button",
         @"Action",
@@ -2303,6 +2364,7 @@ static BOOL YouHideUIShouldHideControl(UIView *view) {
         @"Share",
         @"Comment"
     ];
+
     for (NSString *name in controlNames) {
         if ([className containsString:name]) return YES;
     }
@@ -2322,197 +2384,1426 @@ static void YouHideUIApplyControlHiding(UIView *root, BOOL hidden) {
         }
 
         BOOL shouldHide = YouHideUIShouldHideControl(subview);
-        YouHideUISetManagedHidden(subview, hidden && shouldHide);
+
+        YouHideUISetManagedHidden(
+            subview, hidden && shouldHide);
+
         if (!shouldHide || !hidden) {
             YouHideUIApplyControlHiding(subview, hidden);
         }
     }
 }
 
-// Finds the correct anchor, working flawlessly even when the interface is hidden
+#pragma mark - Shared positioning helpers
+
 static UIView *FindTopRightAnchor(UIView *overlay) {
     UIView *anchor = nil;
+
     for (UIView *subview in overlay.subviews) {
         if (YouHideUIIsEyeButton(subview)) continue;
-        
-        NSNumber *managed = objc_getAssociatedObject(subview, &managedHiddenKey);
+
+        NSNumber *managed =
+            objc_getAssociatedObject(subview, &managedHiddenKey);
+
         BOOL hiddenByUs = managed ? managed.boolValue : NO;
-        
-        // If it is hidden natively by YT (not by us), or has alpha < 0.1, skip it
-        if ((subview.hidden && !hiddenByUs) || subview.alpha < 0.1) continue;
-        
+
+        if ((subview.hidden && !hiddenByUs) ||
+            subview.alpha < 0.1) {
+            continue;
+        }
+
         CGRect frame = subview.frame;
-        if (frame.origin.x > overlay.bounds.size.width * 0.7 && 
-            frame.origin.y > 10 && 
-            frame.origin.y < 200 && 
-            frame.size.width > 20 && 
+
+        if (frame.origin.x > overlay.bounds.size.width * 0.7 &&
+            frame.origin.y > 10 &&
+            frame.origin.y < 200 &&
+            frame.size.width > 20 &&
             frame.size.height > 20) {
-            if (!anchor || frame.origin.y > anchor.frame.origin.y) {
+
+            if (!anchor ||
+                frame.origin.y > anchor.frame.origin.y) {
                 anchor = subview;
             }
         }
     }
+
     return anchor;
 }
 
 static UIView *YouHideUIFirstUsableButton(NSArray *buttons) {
     UIView *candidate = nil;
+
     for (UIView *button in buttons) {
-        if (![button isKindOfClass:[UIView class]] || YouHideUIIsEyeButton(button)) continue;
+        if (![button isKindOfClass:[UIView class]] ||
+            YouHideUIIsEyeButton(button)) {
+            continue;
+        }
+
         CGRect frame = button.frame;
-        if (CGRectIsEmpty(frame) || frame.size.width < 20 || frame.size.height < 20) continue;
-        if (!candidate || frame.origin.y < candidate.frame.origin.y) {
+
+        if (CGRectIsEmpty(frame) ||
+            frame.size.width < 20 ||
+            frame.size.height < 20) {
+            continue;
+        }
+
+        if (!candidate ||
+            frame.origin.y < candidate.frame.origin.y) {
             candidate = button;
         }
     }
+
     return candidate;
 }
 
-static void YouHideUIPositionEyeButton(UIButton *button, UIView *overlay, UIView *anchor, CGFloat fallbackY) {
+static void YouHideUIPositionEyeButton(UIButton *button,
+                                       UIView *overlay,
+                                       UIView *anchor,
+                                       CGFloat fallbackY) {
     CGFloat size = 44.0;
     CGFloat rightPadding = 12.0;
+
     if (@available(iOS 11.0, *)) {
         rightPadding += overlay.safeAreaInsets.right;
     }
 
     CGFloat x = overlay.bounds.size.width - rightPadding - size;
     CGFloat y = fallbackY;
+
     if (anchor) {
-        CGRect convertedFrame = [anchor.superview convertRect:anchor.frame toView:overlay];
+        CGRect convertedFrame =
+            [anchor.superview convertRect:anchor.frame
+                                   toView:overlay];
+
         x = CGRectGetMidX(convertedFrame) - (size / 2.0);
         y = CGRectGetMaxY(convertedFrame) + 10.0;
     }
 
-    // Find existing top-right button to anchor under
-    CGFloat maxY = MAX(0, overlay.bounds.size.height - size - 18.0);
-    button.frame = CGRectMake(MAX(8.0, x), MIN(MAX(24.0, y), maxY), size, size);
+    CGFloat maxY =
+        MAX(0, overlay.bounds.size.height - size - 18.0);
+
+    button.frame = CGRectMake(
+        MAX(8.0, x),
+        MIN(MAX(24.0, y), maxY),
+        size,
+        size);
+
     YouHideUIUpdateEyeButton(button);
 }
 
 static void YouHideUIPostToggleNotification(void) {
-    [[NSNotificationCenter defaultCenter] postNotificationName:YouHideUINotificationName
-                                                        object:nil
-                                                      userInfo:@{@"hidden": @(gHideUserInterface)}];
+    [[NSNotificationCenter defaultCenter]
+     postNotificationName:YouHideUINotificationName
+     object:nil
+     userInfo:@{@"hidden": @(gHideUserInterface)}];
 }
 
-// Hooks for the YouTube Shorts overlay screen
-@interface YTReelWatchPlaybackOverlayView : UIView
-@end
+#pragma mark - Shorts: adaptive hook infrastructure
 
-%hook YTReelWatchPlaybackOverlayView
+static NSHashTable<UIView *> *YouHideUIShortsHosts;
+static NSHashTable<UIView *> *YouHideUIShortsContentViews;
+static NSHashTable<UIView *> *YouHideUIShortsRootViews;
+static NSMutableDictionary<NSString *, NSValue *> *YouHideUIShortsOriginals;
+static NSMutableSet<NSValue *> *YouHideUIShortsReplacements;
 
-- (void)didMoveToWindow {
-    %orig;
-    if (self.window) {
-        [[NSNotificationCenter defaultCenter] removeObserver:self name:YouHideUINotificationName object:nil];
-        [[NSNotificationCenter defaultCenter] addObserver:self 
-                                                 selector:@selector(youHideUI_handleNotification:) 
-                                                     name:YouHideUINotificationName
-                                                   object:nil];
+static char shortsManagedHiddenKey;
+static char shortsBaselineHiddenKey;
+static char shortsBaselineInteractionKey;
+static char shortsCachedAnchorRectKey;
+static char shortsButtonIconStateKey;
+static char shortsHostRefreshedKey;
+
+static BOOL YouHideUIShortsHandlingToggle = NO;
+
+static const void *YouHideUIShortsInitialRefreshKey =
+    &YouHideUIShortsInitialRefreshKey;
+
+static void YouHideUIShortsViewLayout(id receiver, SEL selector);
+static void YouHideUIShortsBoolSetter(id receiver, SEL selector, BOOL flag);
+static void YouHideUIShortsTwoBoolSetter(id receiver, SEL selector, BOOL flag1, BOOL flag2);
+static void YouHideUIShortsVoidTrigger(id receiver, SEL selector);
+static void YouHideUIShortsControllerLayout(id receiver, SEL selector);
+static void YouHideUIShortsControllerAppear(id receiver, SEL selector, BOOL animated);
+static void YouHideUIShortsControllerDisappear(id receiver, SEL selector, BOOL animated);
+
+static void YouHideUIShortsEnsureCollections(void) {
+    if (!YouHideUIShortsHosts) {
+        YouHideUIShortsHosts = [NSHashTable weakObjectsHashTable];
+    }
+    if (!YouHideUIShortsContentViews) {
+        YouHideUIShortsContentViews = [NSHashTable weakObjectsHashTable];
+    }
+    if (!YouHideUIShortsRootViews) {
+        YouHideUIShortsRootViews = [NSHashTable weakObjectsHashTable];
+    }
+    if (!YouHideUIShortsOriginals) {
+        YouHideUIShortsOriginals = [NSMutableDictionary dictionary];
+    }
+    if (!YouHideUIShortsReplacements) {
+        YouHideUIShortsReplacements = [NSMutableSet setWithArray:@[
+            [NSValue valueWithPointer:(const void *)YouHideUIShortsViewLayout],
+            [NSValue valueWithPointer:(const void *)YouHideUIShortsBoolSetter],
+            [NSValue valueWithPointer:(const void *)YouHideUIShortsTwoBoolSetter],
+            [NSValue valueWithPointer:(const void *)YouHideUIShortsVoidTrigger],
+            [NSValue valueWithPointer:(const void *)YouHideUIShortsControllerLayout],
+            [NSValue valueWithPointer:(const void *)YouHideUIShortsControllerAppear],
+            [NSValue valueWithPointer:(const void *)YouHideUIShortsControllerDisappear]
+        ]];
     }
 }
 
-- (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-    %orig;
+static BOOL YouHideUIShortsIsReplacement(IMP implementation) {
+    if (!implementation) return NO;
+    return [YouHideUIShortsReplacements containsObject:
+            [NSValue valueWithPointer:(const void *)implementation]];
 }
 
-%new
-- (void)youHideUI_handleNotification:(NSNotification *)notification {
-    BOOL isHidden = [notification.userInfo[@"hidden"] boolValue];
-    gHideUserInterface = isHidden;
-    
-    YouHideUIUpdateEyeButton((UIButton *)[self viewWithTag:YouHideUIEyeButtonTag]);
-    [self setNeedsLayout];
-    [self layoutIfNeeded];
+static NSString *YouHideUIShortsHookKey(Class cls, SEL selector) {
+    return [NSString stringWithFormat:@"%@|%@",
+            NSStringFromClass(cls),
+            NSStringFromSelector(selector)];
 }
 
-- (void)layoutSubviews {
-    %orig;
-    
-    UIButton *btn = [self youHideUI_getOrCreateEyeButtonWithTarget:self action:@selector(youHideUI_toggleUI)];
-    
-    UIView *anchor = FindTopRightAnchor(self);
-    YouHideUIPositionEyeButton(btn, self, anchor, 210.0);
+static IMP YouHideUIShortsOriginal(id receiver,
+                                   SEL selector,
+                                   NSUInteger ordinal) {
+    if (!receiver) return NULL;
 
-    // Smart filtering: Hide visual elements, but protect gesture/structural layers
-    for (UIView *subview in self.subviews) {
-        if (YouHideUIIsEyeButton(subview)) {
-            subview.hidden = NO;
-            subview.alpha = YouHideUI_GetEyeButtonOpacity();
-            subview.userInteractionEnabled = YES;
+    NSUInteger candidate = 0;
+    for (Class cls = object_getClass(receiver);
+         cls != Nil;
+         cls = class_getSuperclass(cls)) {
+        NSString *key = YouHideUIShortsHookKey(cls, selector);
+        IMP original = (IMP)[YouHideUIShortsOriginals[key] pointerValue];
+        if (original != NULL && !YouHideUIShortsIsReplacement(original)) {
+            if (candidate == ordinal) {
+                return original;
+            }
+            candidate++;
+        }
+    }
+
+    return NULL;
+}
+
+static void YouHideUIShortsCallOriginalVoid(id receiver, SEL selector) {
+    NSMutableDictionary *threadState =
+        NSThread.currentThread.threadDictionary;
+    NSString *depthKey = [NSString stringWithFormat:
+        @"YouHideUI.Shorts.%p.%@",
+        receiver,
+        NSStringFromSelector(selector)];
+    NSUInteger depth = [threadState[depthKey] unsignedIntegerValue];
+    IMP original = YouHideUIShortsOriginal(receiver, selector, depth);
+    if (!original) return;
+
+    threadState[depthKey] = @(depth + 1);
+    @try {
+        ((void (*)(id, SEL))original)(receiver, selector);
+    } @finally {
+        if (depth == 0) {
+            [threadState removeObjectForKey:depthKey];
+        } else {
+            threadState[depthKey] = @(depth);
+        }
+    }
+}
+
+static void YouHideUIShortsCallOriginalBool(id receiver,
+                                            SEL selector,
+                                            BOOL flag) {
+    NSMutableDictionary *threadState =
+        NSThread.currentThread.threadDictionary;
+    NSString *depthKey = [NSString stringWithFormat:
+        @"YouHideUI.Shorts.%p.%@",
+        receiver,
+        NSStringFromSelector(selector)];
+    NSUInteger depth = [threadState[depthKey] unsignedIntegerValue];
+    IMP original = YouHideUIShortsOriginal(receiver, selector, depth);
+    if (!original) return;
+
+    threadState[depthKey] = @(depth + 1);
+    @try {
+        ((void (*)(id, SEL, BOOL))original)(receiver, selector, flag);
+    } @finally {
+        if (depth == 0) {
+            [threadState removeObjectForKey:depthKey];
+        } else {
+            threadState[depthKey] = @(depth);
+        }
+    }
+}
+
+static void YouHideUIShortsCallOriginalTwoBools(id receiver,
+                                                SEL selector,
+                                                BOOL flag1,
+                                                BOOL flag2) {
+    NSMutableDictionary *threadState =
+        NSThread.currentThread.threadDictionary;
+    NSString *depthKey = [NSString stringWithFormat:
+        @"YouHideUI.Shorts.%p.%@",
+        receiver,
+        NSStringFromSelector(selector)];
+    NSUInteger depth = [threadState[depthKey] unsignedIntegerValue];
+    IMP original = YouHideUIShortsOriginal(receiver, selector, depth);
+    if (!original) return;
+
+    threadState[depthKey] = @(depth + 1);
+    @try {
+        ((void (*)(id, SEL, BOOL, BOOL))original)(
+            receiver, selector, flag1, flag2);
+    } @finally {
+        if (depth == 0) {
+            [threadState removeObjectForKey:depthKey];
+        } else {
+            threadState[depthKey] = @(depth);
+        }
+    }
+}
+
+static BOOL YouHideUIShortsHasDirectMethod(Class cls, SEL selector) {
+    if (!cls) return NO;
+
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(cls, &count);
+
+    BOOL found = NO;
+
+    for (unsigned int i = 0; i < count; i++) {
+        if (method_getName(methods[i]) == selector) {
+            found = YES;
+            break;
+        }
+    }
+
+    free(methods);
+    return found;
+}
+
+static BOOL YouHideUIShortsInstallHook(NSString *className,
+                                      SEL selector,
+                                      IMP replacement) {
+    YouHideUIShortsEnsureCollections();
+
+    Class cls = NSClassFromString(className);
+
+    if (!cls ||
+        !YouHideUIShortsHasDirectMethod(cls, selector)) {
+        return NO;
+    }
+
+    NSString *key =
+        YouHideUIShortsHookKey(cls, selector);
+
+    if (YouHideUIShortsOriginals[key]) return YES;
+
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method) return NO;
+
+    IMP current = method_getImplementation(method);
+    if (!current || YouHideUIShortsIsReplacement(current)) return NO;
+
+    IMP previous =
+        method_setImplementation(method, replacement);
+
+    if (!previous || YouHideUIShortsIsReplacement(previous)) return NO;
+
+    YouHideUIShortsOriginals[key] =
+        [NSValue valueWithPointer:(const void *)previous];
+
+    return YES;
+}
+
+#pragma mark - Shorts: class identification & tree lookup
+
+static BOOL YouHideUIIsShortsOverlay(UIView *view) {
+    if (!view) return NO;
+
+    for (NSString *className in @[
+        @"YTReelWatchPlaybackOverlayView",
+        @"YTShortsContentPresenterView",
+        @"YTReelWatchElementsContentPresenterView",
+        @"YTShortsAdsContentPresenterView"
+    ]) {
+        Class cls = NSClassFromString(className);
+        if (cls && [view isKindOfClass:cls]) {
+            return YES;
+        }
+    }
+
+    return NO;
+}
+
+static BOOL YouHideUIIsShortsContentView(UIView *view) {
+    if (!view) return NO;
+
+    for (NSString *className in @[
+        @"YTReelContentView",
+        @"YTReelContainerView"
+    ]) {
+        Class cls = NSClassFromString(className);
+        if (cls && [view isKindOfClass:cls]) {
+            return YES;
+        }
+    }
+
+    return NO;
+}
+
+static BOOL YouHideUIIsShortsRootView(UIView *view) {
+    if (!view) return NO;
+
+    Class rootClass =
+        NSClassFromString(@"YTReelWatchRootView");
+
+    return rootClass &&
+           [view isKindOfClass:rootClass];
+}
+
+static UIView *YouHideUIShortsFindAncestor(UIView *view,
+                                           BOOL (*predicate)(UIView *)) {
+    for (UIView *current = view; current != nil; current = current.superview) {
+        if (predicate(current)) {
+            return current;
+        }
+    }
+    return nil;
+}
+
+static UIView *YouHideUIShortsObjectProperty(id object, NSString *selectorName) {
+    if (!object) return nil;
+    SEL selector = NSSelectorFromString(selectorName);
+    if (![object respondsToSelector:selector]) return nil;
+    id result = ((id (*)(id, SEL))objc_msgSend)(object, selector);
+    return [result isKindOfClass:[UIView class]] ? (UIView *)result : nil;
+}
+
+static void YouHideUIShortsCollectViews(UIView *view,
+                                        NSUInteger depth,
+                                        NSMutableArray<UIView *> *overlays,
+                                        NSMutableArray<UIView *> *contents,
+                                        NSMutableArray<UIView *> *roots) {
+    if (!view || depth > 18) return;
+
+    if (overlays && YouHideUIIsShortsOverlay(view)) {
+        [overlays addObject:view];
+    }
+    if (contents && YouHideUIIsShortsContentView(view)) {
+        [contents addObject:view];
+    }
+    if (roots && YouHideUIIsShortsRootView(view)) {
+        [roots addObject:view];
+    }
+
+    for (UIView *child in view.subviews) {
+        YouHideUIShortsCollectViews(
+            child, depth + 1, overlays, contents, roots);
+    }
+}
+
+#pragma mark - Shorts: dedicated visibility helper
+
+static BOOL YouHideUIShortsIsProtectedView(UIView *view) {
+    if (!view || YouHideUIIsEyeButton(view)) return YES;
+    if ([view.accessibilityIdentifier isEqualToString:@"YouHideUserInterface.eyeButton"]) {
+        return YES;
+    }
+
+    NSString *className = NSStringFromClass([view class]);
+    for (NSString *token in @[
+        @"PlaybackView",
+        @"PlayerView",
+        @"VideoView",
+        @"Backdrop",
+        @"Snapshot",
+        @"FullscreenAnimation",
+        @"Speedmaster",
+        @"FreeZoom",
+        @"A11y",
+        @"Accessibility"
+    ]) {
+        if ([className containsString:token]) {
+            return YES;
+        }
+    }
+
+    return NO;
+}
+
+static void YouHideUIShortsSetViewHidden(UIView *view, BOOL hidden) {
+    if (!view || YouHideUIShortsIsProtectedView(view)) return;
+    if (YouHideUIIsShortsOverlay(view) ||
+        YouHideUIIsShortsContentView(view) ||
+        YouHideUIIsShortsRootView(view)) {
+        return;
+    }
+
+    NSNumber *managed =
+        objc_getAssociatedObject(view, &shortsManagedHiddenKey);
+
+    if (hidden) {
+        if (!managed) {
+            objc_setAssociatedObject(
+                view, &shortsManagedHiddenKey, @YES,
+                OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(
+                view, &shortsBaselineHiddenKey, @(view.hidden),
+                OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(
+                view, &shortsBaselineInteractionKey,
+                @(view.userInteractionEnabled),
+                OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+
+        // Always re-enforce while hidden mode is active so async Elements
+        // loads or YouTube state resets cannot unhide UI elements.
+        view.hidden = YES;
+        view.userInteractionEnabled = NO;
+    } else if (managed.boolValue) {
+        NSNumber *baselineHidden =
+            objc_getAssociatedObject(view, &shortsBaselineHiddenKey);
+        NSNumber *baselineInteraction =
+            objc_getAssociatedObject(view, &shortsBaselineInteractionKey);
+
+        view.hidden = baselineHidden ? baselineHidden.boolValue : NO;
+        view.userInteractionEnabled =
+            baselineInteraction ? baselineInteraction.boolValue : YES;
+
+        objc_setAssociatedObject(
+            view, &shortsManagedHiddenKey, nil,
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(
+            view, &shortsBaselineHiddenKey, nil,
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(
+            view, &shortsBaselineInteractionKey, nil,
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+#pragma mark - Shorts: locate top-right anchor safely
+
+static void YouHideUIShortsFindTopBarButtonRecursive(UIView *view,
+                                                   UIView *referenceView,
+                                                   UIView **bestAnchor) {
+    if (!view || !referenceView || YouHideUIIsEyeButton(view)) return;
+
+    BOOL hiddenByUs =
+        [objc_getAssociatedObject(view, &shortsManagedHiddenKey) boolValue];
+
+    if (view.hidden && !hiddenByUs) return;
+    if (view.alpha < 0.1) return;
+
+    if (view != referenceView) {
+        CGRect frame = [view convertRect:view.bounds toView:referenceView];
+        CGFloat w = CGRectGetWidth(frame);
+        CGFloat h = CGRectGetHeight(frame);
+
+        BOOL isButtonLike =
+            [view isKindOfClass:[UIControl class]] ||
+            view.accessibilityIdentifier.length > 0 ||
+            view.accessibilityLabel.length > 0 ||
+            view.subviews.count == 0;
+
+        BOOL isTopRight =
+            isButtonLike &&
+            w >= 20.0 && w <= 72.0 &&
+            h >= 20.0 && h <= 72.0 &&
+            CGRectGetMinX(frame) > referenceView.bounds.size.width * 0.65 &&
+            CGRectGetMaxX(frame) <= referenceView.bounds.size.width + 8.0 &&
+            CGRectGetMinY(frame) >= 10.0 &&
+            CGRectGetMinY(frame) < 180.0;
+
+        if (isTopRight) {
+            if (!*bestAnchor) {
+                *bestAnchor = view;
+            } else {
+                CGRect bestFrame =
+                    [*bestAnchor convertRect:(*bestAnchor).bounds
+                                      toView:referenceView];
+                if (CGRectGetMaxY(frame) > CGRectGetMaxY(bestFrame) + 2.0 ||
+                    (fabs(CGRectGetMaxY(frame) - CGRectGetMaxY(bestFrame)) <= 2.0 &&
+                     CGRectGetMaxX(frame) > CGRectGetMaxX(bestFrame))) {
+                    *bestAnchor = view;
+                }
+            }
+        }
+    }
+
+    for (UIView *child in view.subviews) {
+        YouHideUIShortsFindTopBarButtonRecursive(
+            child, referenceView, bestAnchor);
+    }
+}
+
+static void YouHideUIShortsFindAnchorInOverlay(UIView *host,
+                                               UIView *view,
+                                               UIView **bestAnchor) {
+    if (!host || !view) return;
+
+    if (view != host && !YouHideUIIsEyeButton(view)) {
+        BOOL hiddenByUs =
+            [objc_getAssociatedObject(view, &shortsManagedHiddenKey) boolValue];
+
+        if ((!view.hidden || hiddenByUs) && view.alpha >= 0.1) {
+            CGRect frame = [view convertRect:view.bounds toView:host];
+            CGFloat w = CGRectGetWidth(frame);
+            CGFloat h = CGRectGetHeight(frame);
+
+            BOOL isTopRight =
+                w > 20.0 && w <= 72.0 &&
+                h > 20.0 && h <= 72.0 &&
+                CGRectGetMinX(frame) > host.bounds.size.width * 0.65 &&
+                CGRectGetMinY(frame) > 10.0 &&
+                CGRectGetMinY(frame) < 200.0;
+
+            if (isTopRight) {
+                CGFloat currentY = *bestAnchor
+                    ? CGRectGetMinY(
+                        [*bestAnchor convertRect:(*bestAnchor).bounds
+                                          toView:host])
+                    : -1.0;
+
+                if (!*bestAnchor || CGRectGetMinY(frame) > currentY) {
+                    *bestAnchor = view;
+                }
+            }
+        }
+    }
+
+    for (UIView *child in view.subviews) {
+        YouHideUIShortsFindAnchorInOverlay(host, child, bestAnchor);
+    }
+}
+
+static void YouHideUIShortsUpdateEyeButton(UIButton *button) {
+    if (!button) return;
+
+    NSNumber *iconState =
+        objc_getAssociatedObject(button, &shortsButtonIconStateKey);
+    if (!iconState || iconState.boolValue != gHideUserInterface) {
+        UIImage *image = nil;
+        if (@available(iOS 13.0, *)) {
+            image = [UIImage systemImageNamed:
+                     gHideUserInterface ? @"eye.slash" : @"eye"];
+
+            UIImageSymbolConfiguration *config =
+                [UIImageSymbolConfiguration
+                 configurationWithPointSize:27
+                 weight:UIImageSymbolWeightBold];
+
+            image = [image imageWithConfiguration:config];
+        }
+
+        [button setImage:image forState:UIControlStateNormal];
+        objc_setAssociatedObject(
+            button, &shortsButtonIconStateKey, @(gHideUserInterface),
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    if (button.hidden) {
+        button.hidden = NO;
+    }
+
+    CGFloat targetAlpha = YouHideUI_GetEyeButtonOpacity();
+    if (fabs(button.alpha - targetAlpha) > 0.001) {
+        button.alpha = targetAlpha;
+    }
+
+    if (!button.userInteractionEnabled) {
+        button.userInteractionEnabled = YES;
+    }
+
+    if (button.superview && button.superview.subviews.lastObject != button) {
+        [button.superview bringSubviewToFront:button];
+    }
+}
+
+static void YouHideUIShortsPositionEyeButton(UIButton *button, UIView *host) {
+    if (!button || !host) return;
+
+    CGFloat size = 44.0;
+    CGFloat rightPadding = 12.0;
+    if (@available(iOS 11.0, *)) {
+        rightPadding += host.safeAreaInsets.right;
+    }
+
+    CGFloat fallbackY = MAX(host.safeAreaInsets.top + 64.0, 120.0);
+    CGFloat x = host.bounds.size.width - rightPadding - size;
+    CGFloat y = fallbackY;
+
+    BOOL hasRect = NO;
+    CGRect targetRect = CGRectZero;
+
+    NSValue *cached =
+        objc_getAssociatedObject(host, &shortsCachedAnchorRectKey);
+
+    // Only resolve/refresh the anchor while UI is visible so hiding UI
+    // never switches anchor sources or jumps the button vertically.
+    if (!gHideUserInterface || !cached) {
+        // 1. Prefer YTReelTopBarView (modern YouTube 20.x/21.x) converted against
+        // rootView so all Shorts share the exact screen-space top-right anchor.
+        UIView *rootView =
+            YouHideUIShortsFindAncestor(host, YouHideUIIsShortsRootView);
+        if (rootView) {
+            UIView *topBarView =
+                YouHideUIShortsObjectProperty(rootView, @"topBarView");
+            if (!topBarView) {
+                Class topBarClass = NSClassFromString(@"YTReelTopBarView");
+                for (UIView *subview in rootView.subviews) {
+                    if (topBarClass && [subview isKindOfClass:topBarClass]) {
+                        topBarView = subview;
+                        break;
+                    }
+                }
+            }
+            if (topBarView) {
+                UIView *topBarAnchor = nil;
+                YouHideUIShortsFindTopBarButtonRecursive(
+                    topBarView, rootView, &topBarAnchor);
+                if (topBarAnchor) {
+                    targetRect =
+                        [topBarAnchor convertRect:topBarAnchor.bounds
+                                           toView:rootView];
+                    hasRect = !CGRectIsEmpty(targetRect);
+                }
+            }
+        }
+
+        // 2. Fallback for older YouTube versions where top-right buttons live
+        // directly inside YTReelWatchPlaybackOverlayView.
+        if (!hasRect) {
+            UIView *overlayAnchor = FindTopRightAnchor(host);
+            if (!overlayAnchor) {
+                YouHideUIShortsFindAnchorInOverlay(host, host, &overlayAnchor);
+            }
+            if (overlayAnchor) {
+                targetRect =
+                    [overlayAnchor convertRect:overlayAnchor.bounds toView:host];
+                hasRect = !CGRectIsEmpty(targetRect);
+            }
+        }
+
+        if (hasRect) {
+            objc_setAssociatedObject(
+                host, &shortsCachedAnchorRectKey,
+                [NSValue valueWithCGRect:targetRect],
+                OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else if (cached) {
+            targetRect = cached.CGRectValue;
+            hasRect = !CGRectIsEmpty(targetRect);
+        }
+    } else {
+        targetRect = cached.CGRectValue;
+        hasRect = !CGRectIsEmpty(targetRect);
+    }
+
+    if (hasRect) {
+        x = CGRectGetMidX(targetRect) - (size / 2.0);
+        y = CGRectGetMaxY(targetRect) + 10.0;
+    }
+
+    CGFloat maxY = MAX(0.0, host.bounds.size.height - size - 18.0);
+    CGRect targetFrame = CGRectMake(
+        MAX(8.0, x),
+        MIN(MAX(24.0, y), maxY),
+        size,
+        size);
+
+    if (CGRectIsEmpty(button.frame) ||
+        fabs(button.frame.origin.x - targetFrame.origin.x) > 0.5 ||
+        fabs(button.frame.origin.y - targetFrame.origin.y) > 0.5 ||
+        fabs(button.frame.size.width - targetFrame.size.width) > 0.5 ||
+        fabs(button.frame.size.height - targetFrame.size.height) > 0.5) {
+        button.frame = targetFrame;
+    }
+
+    YouHideUIShortsUpdateEyeButton(button);
+}
+
+#pragma mark - Shorts: hide/show across Root, Content, and Overlay views
+
+static void YouHideUIShortsApplyHidingToOverlay(UIView *host) {
+    if (!host || !YouHideUIIsShortsOverlay(host)) return;
+
+    UIView *speedmasterView =
+        YouHideUIShortsObjectProperty(host, @"speedmasterView");
+    UIView *fullscreenAnimationView =
+        YouHideUIShortsObjectProperty(host, @"fullscreenAnimationView");
+
+    for (UIView *subview in host.subviews) {
+        if (YouHideUIIsEyeButton(subview) ||
+            subview == speedmasterView ||
+            subview == fullscreenAnimationView) {
             continue;
         }
-        
-        if (YouHideUIIsStructuralView(subview)) {
-            // If the element is structural (e.g., swipe layers), do not hide it directly,
-            // but clean up sub-buttons inside it if they exist.
-            YouHideUIApplyControlHiding(subview, gHideUserInterface);
-        } else {
-            // If it's a pure UI element (button containers, text labels), hide it completely.
-            YouHideUISetManagedHidden(subview, gHideUserInterface);
+
+        if (YouHideUIShortsIsProtectedView(subview)) {
+            continue;
+        }
+
+        YouHideUIShortsSetViewHidden(subview, gHideUserInterface);
+    }
+
+    UIButton *eyeButton = host.youHideUI_eyeButton;
+    if (eyeButton) {
+        YouHideUIShortsUpdateEyeButton(eyeButton);
+    }
+}
+
+static UIView *YouHideUIShortsOverlayForContentView(UIView *contentView) {
+    UIView *playbackOverlay =
+        YouHideUIShortsObjectProperty(contentView, @"playbackOverlay");
+    if (YouHideUIIsShortsOverlay(playbackOverlay)) {
+        return playbackOverlay;
+    }
+
+    UIView *overlayView =
+        YouHideUIShortsObjectProperty(contentView, @"overlayView");
+    if (YouHideUIIsShortsOverlay(overlayView)) {
+        return overlayView;
+    }
+
+    return nil;
+}
+
+static void YouHideUIShortsApplyHidingToContentView(UIView *contentView) {
+    if (!contentView || !YouHideUIIsShortsContentView(contentView)) return;
+
+    // Hide the interactive Elements layer, stickers, and in-content scrubber bar
+    // across both YTReelContentView and YTReelContainerView.
+    for (NSString *prop in @[
+        @"stickerContainer",
+        @"elementsInteractionsLayer",
+        @"playerBarContainerView",
+        @"playerBarView"
+    ]) {
+        UIView *sub = YouHideUIShortsObjectProperty(contentView, prop);
+        if (sub) {
+            YouHideUIShortsSetViewHidden(sub, gHideUserInterface);
+        }
+    }
+
+    // Hide any Shorts overlay / sticker / scrubber / pause-state subviews
+    // added directly to YTReelContentView / YTReelContainerView, while protecting video playback.
+    for (UIView *subview in contentView.subviews) {
+        if (YouHideUIShortsIsProtectedView(subview) ||
+            YouHideUIIsShortsOverlay(subview)) {
+            continue;
+        }
+
+        NSString *className = NSStringFromClass([subview class]);
+        if ([className containsString:@"Sticker"] ||
+            [className containsString:@"Scrubber"] ||
+            [className containsString:@"PlayerBar"] ||
+            [className containsString:@"PausedState"] ||
+            [className containsString:@"AdsOverlay"] ||
+            [className containsString:@"PersistentEdu"] ||
+            [className containsString:@"ForcedMute"] ||
+            [className containsString:@"ElementComponent"] ||
+            [className containsString:@"ElementAsyncComponent"] ||
+            [className containsString:@"ELM"]) {
+            YouHideUIShortsSetViewHidden(subview, gHideUserInterface);
+        }
+    }
+
+    UIView *overlay = YouHideUIShortsOverlayForContentView(contentView);
+    if (overlay) {
+        YouHideUIShortsApplyHidingToOverlay(overlay);
+    }
+}
+
+static void YouHideUIShortsApplyHidingToRootView(UIView *rootView) {
+    if (!rootView || !YouHideUIIsShortsRootView(rootView)) return;
+
+    for (NSString *prop in @[
+        @"topBarView",
+        @"bottomActionBarView",
+        @"scrubberHostView"
+    ]) {
+        UIView *sub = YouHideUIShortsObjectProperty(rootView, prop);
+        if (sub) {
+            YouHideUIShortsSetViewHidden(sub, gHideUserInterface);
+        }
+    }
+
+    for (UIView *subview in rootView.subviews) {
+        if (YouHideUIShortsIsProtectedView(subview)) continue;
+        NSString *className = NSStringFromClass([subview class]);
+        if ([className containsString:@"TopBarView"] ||
+            [className containsString:@"BottomActionBar"] ||
+            [className containsString:@"ScrubberHost"] ||
+            [className containsString:@"PlayerBar"]) {
+            YouHideUIShortsSetViewHidden(subview, gHideUserInterface);
         }
     }
 }
 
-%new
-- (void)youHideUI_toggleUI {
-    gHideUserInterface = !gHideUserInterface;
-    YouHideUIPostToggleNotification();
-}
-
-%end
-
-// Shorts Controller (Reset state when leaving the screen)
-%hook YTReelPlayerViewController
-
-- (void)viewDidLoad {
-    %orig;
-    [[NSNotificationCenter defaultCenter] addObserver:self 
-                                             selector:@selector(youHideUI_handleNotification:) 
-                                                 name:YouHideUINotificationName
-                                               object:nil];
-}
-
-- (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-    %orig;
-}
-
-%new
-- (void)youHideUI_handleNotification:(NSNotification *)notification {
-    BOOL isHidden = [notification.userInfo[@"hidden"] boolValue];
-    gHideUserInterface = isHidden;
-    
-    [self.view setNeedsLayout];
-    [self.view layoutIfNeeded];
-}
-
-- (void)viewDidLayoutSubviews {
-    %orig;
-}
-
-- (void)viewDidDisappear:(BOOL)animated {
-    %orig;
-    if (gHideUserInterface) {
-        gHideUserInterface = NO;
-        YouHideUIPostToggleNotification();
+static void YouHideUIShortsApplyHidingAllTracked(void) {
+    for (UIView *rootView in YouHideUIShortsRootViews.allObjects) {
+        if (rootView) {
+            YouHideUIShortsApplyHidingToRootView(rootView);
+        }
+    }
+    for (UIView *contentView in YouHideUIShortsContentViews.allObjects) {
+        if (contentView) {
+            YouHideUIShortsApplyHidingToContentView(contentView);
+        }
+    }
+    for (UIView *host in YouHideUIShortsHosts.allObjects) {
+        if (!host) continue;
+        YouHideUIShortsApplyHidingToOverlay(host);
     }
 }
 
-%end
+static void YouHideUIShortsApplyHidingFromView(UIView *view) {
+    if (!view) return;
 
-// Hooks for the Standard Video Player (Normal YouTube Video)
+    UIView *rootView =
+        YouHideUIShortsFindAncestor(view, YouHideUIIsShortsRootView);
+    if (rootView) {
+        [YouHideUIShortsRootViews addObject:rootView];
+        YouHideUIShortsApplyHidingToRootView(rootView);
+    }
+
+    UIView *contentView =
+        YouHideUIShortsFindAncestor(view, YouHideUIIsShortsContentView);
+    if (contentView) {
+        [YouHideUIShortsContentViews addObject:contentView];
+        YouHideUIShortsApplyHidingToContentView(contentView);
+    }
+
+    UIView *overlay =
+        YouHideUIShortsFindAncestor(view, YouHideUIIsShortsOverlay);
+    if (overlay) {
+        [YouHideUIShortsHosts addObject:overlay];
+        YouHideUIShortsApplyHidingToOverlay(overlay);
+    }
+}
+
+#pragma mark - Shorts: independent eye-button target
+
+@interface YouHideUIShortsEyeTarget : NSObject
+
++ (instancetype)sharedTarget;
+- (void)toggleUI;
+
+@end
+
+@implementation YouHideUIShortsEyeTarget
+
++ (instancetype)sharedTarget {
+    static YouHideUIShortsEyeTarget *target;
+    static dispatch_once_t onceToken;
+
+    dispatch_once(&onceToken, ^{
+        target = [YouHideUIShortsEyeTarget new];
+        [[NSNotificationCenter defaultCenter]
+         addObserver:target
+            selector:@selector(handleToggleNotification:)
+                name:YouHideUINotificationName
+              object:nil];
+    });
+
+    return target;
+}
+
+- (void)handleToggleNotification:(NSNotification *)notification {
+    if (YouHideUIShortsHandlingToggle) return;
+    gHideUserInterface = [notification.userInfo[@"hidden"] boolValue];
+    [UIView performWithoutAnimation:^{
+        YouHideUIShortsApplyHidingAllTracked();
+    }];
+}
+
+- (void)toggleUI {
+    gHideUserInterface = !gHideUserInterface;
+    YouHideUIShortsHandlingToggle = YES;
+    @try {
+        [UIView performWithoutAnimation:^{
+            YouHideUIShortsApplyHidingAllTracked();
+        }];
+        YouHideUIPostToggleNotification();
+    } @finally {
+        YouHideUIShortsHandlingToggle = NO;
+    }
+}
+
+@end
+
+#pragma mark - Shorts: configure host, content, and root views
+
+static void YouHideUIShortsConfigureHost(UIView *host) {
+    if (!host ||
+        !host.window ||
+        !YouHideUIIsShortsOverlay(host)) {
+        return;
+    }
+
+    YouHideUIShortsEnsureCollections();
+    [YouHideUIShortsHosts addObject:host];
+
+    UIView *contentView =
+        YouHideUIShortsFindAncestor(host, YouHideUIIsShortsContentView);
+    if (contentView) {
+        [YouHideUIShortsContentViews addObject:contentView];
+        YouHideUIShortsApplyHidingToContentView(contentView);
+    }
+
+    UIView *rootView =
+        YouHideUIShortsFindAncestor(host, YouHideUIIsShortsRootView);
+    if (rootView) {
+        [YouHideUIShortsRootViews addObject:rootView];
+        YouHideUIShortsApplyHidingToRootView(rootView);
+    }
+
+    if (CGRectGetWidth(host.bounds) > 100.0 &&
+        CGRectGetHeight(host.bounds) > 100.0) {
+        UIButton *button =
+            [host youHideUI_getOrCreateEyeButtonWithTarget:
+                [YouHideUIShortsEyeTarget sharedTarget]
+                                                   action:@selector(toggleUI)];
+        if (button) {
+            YouHideUIShortsPositionEyeButton(button, host);
+        }
+    }
+
+    YouHideUIShortsApplyHidingToOverlay(host);
+
+    if (![objc_getAssociatedObject(host, &shortsHostRefreshedKey) boolValue]) {
+        objc_setAssociatedObject(
+            host, &shortsHostRefreshedKey, @YES,
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+        __weak UIView *weakHost = host;
+
+        for (NSNumber *delay in @[@0.05, @0.35]) {
+            dispatch_after(
+                dispatch_time(DISPATCH_TIME_NOW,
+                    (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                dispatch_get_main_queue(), ^{
+
+                    UIView *strongHost = weakHost;
+                    if (!strongHost ||
+                        !strongHost.window ||
+                        !YouHideUIIsShortsOverlay(strongHost)) {
+                        return;
+                    }
+
+                    UIButton *strongButton = strongHost.youHideUI_eyeButton;
+                    if (strongButton && strongButton.superview == strongHost) {
+                        YouHideUIShortsPositionEyeButton(
+                            strongButton, strongHost);
+                    }
+
+                    YouHideUIShortsApplyHidingFromView(strongHost);
+                });
+        }
+    }
+}
+
+static void YouHideUIShortsConfigureFromView(UIView *view) {
+    if (!view || !view.window) return;
+
+    YouHideUIShortsEnsureCollections();
+
+    if (YouHideUIIsShortsRootView(view)) {
+        [YouHideUIShortsRootViews addObject:view];
+        YouHideUIShortsApplyHidingToRootView(view);
+        return;
+    }
+
+    if (YouHideUIIsShortsContentView(view)) {
+        [YouHideUIShortsContentViews addObject:view];
+        YouHideUIShortsApplyHidingToContentView(view);
+        UIView *overlay = YouHideUIShortsOverlayForContentView(view);
+        if (overlay) {
+            YouHideUIShortsConfigureHost(overlay);
+        }
+        return;
+    }
+
+    UIView *overlayAncestor =
+        YouHideUIShortsFindAncestor(view, YouHideUIIsShortsOverlay);
+    if (overlayAncestor) {
+        YouHideUIShortsConfigureHost(overlayAncestor);
+        return;
+    }
+
+    NSMutableArray<UIView *> *overlays = [NSMutableArray array];
+    NSMutableArray<UIView *> *contents = [NSMutableArray array];
+    NSMutableArray<UIView *> *roots = [NSMutableArray array];
+    YouHideUIShortsCollectViews(view, 0, overlays, contents, roots);
+
+    for (UIView *r in roots) {
+        [YouHideUIShortsRootViews addObject:r];
+        YouHideUIShortsApplyHidingToRootView(r);
+    }
+    for (UIView *c in contents) {
+        [YouHideUIShortsContentViews addObject:c];
+        YouHideUIShortsApplyHidingToContentView(c);
+    }
+    for (UIView *overlay in overlays) {
+        YouHideUIShortsConfigureHost(overlay);
+    }
+}
+
+#pragma mark - Shorts: layout, visibility, and controller hooks
+
+static void YouHideUIShortsViewLayout(id receiver, SEL selector) {
+    YouHideUIShortsCallOriginalVoid(receiver, selector);
+
+    if (![receiver isKindOfClass:[UIView class]]) return;
+    UIView *view = (UIView *)receiver;
+    if (!view.window) return;
+
+    // Fast O(1) paths for individual Shorts subviews to avoid layout churn.
+    Class elemClass = NSClassFromString(@"YTReelElementComponentView");
+    if (elemClass && [view isKindOfClass:elemClass]) {
+        if (!gHideUserInterface) return;
+        UIView *overlay =
+            YouHideUIShortsFindAncestor(view, YouHideUIIsShortsOverlay);
+        if (overlay) {
+            YouHideUIShortsApplyHidingToOverlay(overlay);
+        } else {
+            UIView *rootView =
+                YouHideUIShortsFindAncestor(view, YouHideUIIsShortsRootView);
+            if (rootView) {
+                YouHideUIShortsApplyHidingToRootView(rootView);
+            }
+        }
+        return;
+    }
+
+    NSString *className = NSStringFromClass([view class]);
+    if ([className isEqualToString:@"YTReelTopBarView"] ||
+        [className isEqualToString:@"YTReelBottomActionBarView"] ||
+        [className isEqualToString:@"YTReelScrubberHostView"] ||
+        [className isEqualToString:@"YTReelAdsOverlayView"] ||
+        [className containsString:@"PausedState"]) {
+        if (gHideUserInterface) {
+            YouHideUIShortsSetViewHidden(view, YES);
+        }
+        return;
+    }
+
+    YouHideUIShortsConfigureFromView(view);
+}
+
+static void YouHideUIShortsBoolSetter(id receiver, SEL selector, BOOL flag) {
+    YouHideUIShortsCallOriginalBool(receiver, selector, flag);
+
+    if (gHideUserInterface && [receiver isKindOfClass:[UIView class]]) {
+        YouHideUIShortsApplyHidingFromView((UIView *)receiver);
+    } else if (gHideUserInterface &&
+               [receiver isKindOfClass:[UIViewController class]]) {
+        UIViewController *vc = (UIViewController *)receiver;
+        if (vc.isViewLoaded) {
+            YouHideUIShortsApplyHidingFromView(vc.view);
+        }
+    }
+}
+
+static void YouHideUIShortsTwoBoolSetter(id receiver,
+                                         SEL selector,
+                                         BOOL flag1,
+                                         BOOL flag2) {
+    YouHideUIShortsCallOriginalTwoBools(receiver, selector, flag1, flag2);
+
+    if (gHideUserInterface && [receiver isKindOfClass:[UIViewController class]]) {
+        UIViewController *vc = (UIViewController *)receiver;
+        if (vc.isViewLoaded) {
+            YouHideUIShortsApplyHidingFromView(vc.view);
+        }
+    }
+}
+
+static void YouHideUIShortsVoidTrigger(id receiver, SEL selector) {
+    YouHideUIShortsCallOriginalVoid(receiver, selector);
+
+    if (gHideUserInterface && [receiver isKindOfClass:[UIView class]]) {
+        YouHideUIShortsApplyHidingFromView((UIView *)receiver);
+    } else if (gHideUserInterface &&
+               [receiver isKindOfClass:[UIViewController class]]) {
+        UIViewController *vc = (UIViewController *)receiver;
+        if (vc.isViewLoaded) {
+            YouHideUIShortsApplyHidingFromView(vc.view);
+        }
+    }
+}
+
+static void YouHideUIShortsControllerLayout(id receiver,
+                                            SEL selector) {
+    YouHideUIShortsCallOriginalVoid(receiver, selector);
+
+    if (![receiver isKindOfClass:[UIViewController class]]) {
+        return;
+    }
+
+    UIViewController *controller =
+        (UIViewController *)receiver;
+
+    YouHideUIShortsConfigureFromView(controller.view);
+
+    NSNumber *refreshed =
+        objc_getAssociatedObject(
+            controller, &YouHideUIShortsInitialRefreshKey);
+
+    if (!refreshed.boolValue) {
+        objc_setAssociatedObject(
+            controller,
+            &YouHideUIShortsInitialRefreshKey,
+            @YES,
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+        __weak UIViewController *weakController = controller;
+
+        for (NSNumber *delay in @[@0.08, @0.30]) {
+            dispatch_after(
+                dispatch_time(DISPATCH_TIME_NOW,
+                    (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                dispatch_get_main_queue(), ^{
+
+                    UIViewController *strongController =
+                        weakController;
+
+                    if (!strongController ||
+                        !strongController.isViewLoaded ||
+                        !strongController.view.window) {
+                        return;
+                    }
+
+                    YouHideUIShortsConfigureFromView(
+                        strongController.view);
+                });
+        }
+    }
+}
+
+static void YouHideUIShortsControllerAppear(id receiver,
+                                            SEL selector,
+                                            BOOL animated) {
+    YouHideUIShortsCallOriginalBool(receiver, selector, animated);
+
+    if (![receiver isKindOfClass:[UIViewController class]]) return;
+    UIViewController *controller = (UIViewController *)receiver;
+    if (controller.isViewLoaded && controller.view.window) {
+        YouHideUIShortsConfigureFromView(controller.view);
+    }
+}
+
+static void YouHideUIShortsControllerDisappear(id receiver,
+                                               SEL selector,
+                                               BOOL animated) {
+    YouHideUIShortsCallOriginalBool(receiver, selector, animated);
+
+    if (!gHideUserInterface ||
+        ![receiver isKindOfClass:[UIViewController class]]) {
+        return;
+    }
+
+    UIViewController *controller = (UIViewController *)receiver;
+
+    // Do not reset while presenting a modal sheet (e.g. Share / Quality).
+    if (controller.presentedViewController != nil) {
+        return;
+    }
+
+    // When swiping between Shorts, YTReelPlayerViewController disappears
+    // while YTReelWatchRootViewController stays visible on screen.
+    // Only reset when leaving the Shorts screen itself (or when standalone).
+    Class rootVCClass = NSClassFromString(@"YTReelWatchRootViewController");
+    BOOL isRootVC = rootVCClass && [controller isKindOfClass:rootVCClass];
+    if (!isRootVC && controller.isViewLoaded) {
+        if (YouHideUIShortsFindAncestor(
+                controller.view, YouHideUIIsShortsRootView) != nil) {
+            return;
+        }
+    }
+
+    if (controller.isViewLoaded && controller.view.window != nil &&
+        !controller.isBeingDismissed && !controller.isMovingFromParentViewController) {
+        return;
+    }
+
+    gHideUserInterface = NO;
+    YouHideUIShortsHandlingToggle = YES;
+    @try {
+        [UIView performWithoutAnimation:^{
+            YouHideUIShortsApplyHidingAllTracked();
+        }];
+        YouHideUIPostToggleNotification();
+    } @finally {
+        YouHideUIShortsHandlingToggle = NO;
+    }
+}
+
+#pragma mark - Shorts: install hooks
+
+static void YouHideUIInstallShortsHooks(void) {
+    YouHideUIShortsEnsureCollections();
+
+    NSArray<NSString *> *shortsViewClasses = @[
+        @"YTReelWatchPlaybackOverlayView",
+        @"YTShortsContentPresenterView",
+        @"YTReelWatchElementsContentPresenterView",
+        @"YTShortsAdsContentPresenterView",
+        @"YTReelContentView",
+        @"YTReelContainerView",
+        @"YTReelWatchRootView",
+        @"YTReelTopBarView",
+        @"YTReelBottomActionBarView",
+        @"YTReelScrubberHostView",
+        @"YTReelElementAsyncComponentView",
+        @"YTReelElementComponentView",
+        @"YTReelAdsOverlayView",
+        @"YTReelPlayerView",
+        @"YTShortsPlayerView",
+        @"YTShortsPlayerViewControllerView",
+        @"YTShortsPlayerViewSwift",
+        @"YTReelPausedStateCarouselView",
+        @"YTReelPlayerPausedStateView"
+    ];
+
+    for (NSString *className in shortsViewClasses) {
+        YouHideUIShortsInstallHook(
+            className,
+            @selector(layoutSubviews),
+            (IMP)YouHideUIShortsViewLayout);
+    }
+
+    for (NSString *selectorName in @[
+        @"setPlayerOverlayButtonsHidden:",
+        @"setPlayerOverlayViewVisible:",
+        @"setGradientViewVisible:",
+        @"setScrimViewVisible:",
+        @"updateLensButtonVisibility:"
+    ]) {
+        YouHideUIShortsInstallHook(
+            @"YTReelWatchPlaybackOverlayView",
+            NSSelectorFromString(selectorName),
+            (IMP)YouHideUIShortsBoolSetter);
+    }
+
+    YouHideUIShortsInstallHook(
+        @"YTReelWatchPlaybackOverlayView",
+        NSSelectorFromString(@"updateLensButtonVisibility"),
+        (IMP)YouHideUIShortsVoidTrigger);
+
+    for (NSString *selectorName in @[
+        @"setOverlayViewVisible:",
+        @"setScrimViewVisible:",
+        @"setCaptionVisible:",
+        @"updateLensButtonVisibility:"
+    ]) {
+        YouHideUIShortsInstallHook(
+            @"YTShortsContentPresenterView",
+            NSSelectorFromString(selectorName),
+            (IMP)YouHideUIShortsBoolSetter);
+    }
+
+    YouHideUIShortsInstallHook(
+        @"YTShortsContentPresenterView",
+        NSSelectorFromString(@"updateLensButtonVisibility"),
+        (IMP)YouHideUIShortsVoidTrigger);
+
+    for (NSString *selectorName in @[
+        @"setOverlaysVisible:",
+        @"setPlayerOverlayButtonsVisible:",
+        @"setScrimViewVisible:"
+    ]) {
+        YouHideUIShortsInstallHook(
+            @"YTReelContentView",
+            NSSelectorFromString(selectorName),
+            (IMP)YouHideUIShortsBoolSetter);
+    }
+
+    YouHideUIShortsInstallHook(
+        @"YTReelContainerView",
+        NSSelectorFromString(@"setOverlaysVisible:"),
+        (IMP)YouHideUIShortsBoolSetter);
+
+    for (NSString *selectorName in @[
+        @"setContentOverlayVisible:",
+        @"updatePlayerBarVisibility:"
+    ]) {
+        YouHideUIShortsInstallHook(
+            @"YTReelContainerViewController",
+            NSSelectorFromString(selectorName),
+            (IMP)YouHideUIShortsBoolSetter);
+    }
+
+    for (NSString *selectorName in @[
+        @"setTopBarVisible:",
+        @"setTopBarContentsVisible:",
+        @"setHeaderViewVisibility:"
+    ]) {
+        YouHideUIShortsInstallHook(
+            @"YTReelTopBarViewController",
+            NSSelectorFromString(selectorName),
+            (IMP)YouHideUIShortsBoolSetter);
+    }
+
+    YouHideUIShortsInstallHook(
+        @"YTReelTopBarViewController",
+        NSSelectorFromString(@"setTopBarVisible:animated:"),
+        (IMP)YouHideUIShortsTwoBoolSetter);
+
+    NSArray<NSString *> *shortsControllerClasses = @[
+        @"YTAppReelWatchRootViewController",
+        @"YTReelWatchRootViewController",
+        @"YTReelContainerViewController",
+        @"YTShortsContentPresenter",
+        @"YTReelWatchElementsContentPresenter",
+        @"YTShortsAdsContentPresenter",
+        @"YTReelPlaybackViewController",
+        @"YTReelPlayerViewController",
+        @"YTShortsPlayerViewController"
+    ];
+
+    for (NSString *className in shortsControllerClasses) {
+        YouHideUIShortsInstallHook(
+            className,
+            @selector(viewDidLayoutSubviews),
+            (IMP)YouHideUIShortsControllerLayout);
+        YouHideUIShortsInstallHook(
+            className,
+            @selector(viewDidAppear:),
+            (IMP)YouHideUIShortsControllerAppear);
+    }
+
+    for (NSString *className in @[
+        @"YTAppReelWatchRootViewController",
+        @"YTReelWatchRootViewController",
+        @"YTReelContainerViewController",
+        @"YTReelPlayerViewController",
+        @"YTShortsPlayerViewController"
+    ]) {
+        YouHideUIShortsInstallHook(
+            className,
+            @selector(viewDidDisappear:),
+            (IMP)YouHideUIShortsControllerDisappear);
+    }
+}
+
+#pragma mark - Standard Video Player (UNCHANGED)
+
 %hook YTMainAppVideoPlayerOverlayView
 
 - (void)didMoveToWindow {
     %orig;
+
     if (self.window) {
-        [[NSNotificationCenter defaultCenter] removeObserver:self name:YouHideUINotificationName object:nil];
-        [[NSNotificationCenter defaultCenter] addObserver:self 
-                                                 selector:@selector(youHideUI_handleNotification:) 
-                                                     name:YouHideUINotificationName
-                                                   object:nil];
+        [[NSNotificationCenter defaultCenter]
+         removeObserver:self
+         name:YouHideUINotificationName
+         object:nil];
+
+        [[NSNotificationCenter defaultCenter]
+         addObserver:self
+         selector:@selector(youHideUI_handleNotification:)
+         name:YouHideUINotificationName
+         object:nil];
     }
 }
 
@@ -2523,24 +3814,37 @@ static void YouHideUIPostToggleNotification(void) {
 
 %new
 - (void)youHideUI_handleNotification:(NSNotification *)notification {
-    BOOL isHidden = [notification.userInfo[@"hidden"] boolValue];
+    BOOL isHidden =
+        [notification.userInfo[@"hidden"] boolValue];
+
     gHideUserInterface = isHidden;
-    
-    YouHideUIUpdateEyeButton((UIButton *)[self viewWithTag:YouHideUIEyeButtonTag]);
+
+    YouHideUIUpdateEyeButton(
+        (UIButton *)[self viewWithTag:YouHideUIEyeButtonTag]);
+
     [self setNeedsLayout];
     [self layoutIfNeeded];
 }
 
 - (void)layoutSubviews {
     %orig;
-    
-    UIButton *btn = [self youHideUI_getOrCreateEyeButtonWithTarget:self action:@selector(youHideUI_toggleUI)];
+
+    UIButton *btn =
+        [self youHideUI_getOrCreateEyeButtonWithTarget:
+            self
+                                               action:@selector(youHideUI_toggleUI)];
 
     UIView *anchor = FindTopRightAnchor(self);
-    YouHideUIPositionEyeButton(btn, self, anchor, 70.0);
 
-    UIView *controls = [self valueForKey:@"_controlsOverlayView"];
-    YouHideUIApplyControlHiding(controls ?: (UIView *)self, gHideUserInterface);
+    YouHideUIPositionEyeButton(
+        btn, self, anchor, 70.0);
+
+    UIView *controls =
+        [self valueForKey:@"_controlsOverlayView"];
+
+    YouHideUIApplyControlHiding(
+        controls ?: (UIView *)self,
+        gHideUserInterface);
 }
 
 %new
@@ -2551,11 +3855,13 @@ static void YouHideUIPostToggleNotification(void) {
 
 %end
 
-// Standard Video Controller (Reset state when leaving the video)
+#pragma mark - Standard Video Controller (UNCHANGED)
+
 %hook YTPlayerViewController
 
 - (void)viewDidDisappear:(BOOL)animated {
     %orig;
+
     if (gHideUserInterface) {
         gHideUserInterface = NO;
         YouHideUIPostToggleNotification();
@@ -2563,6 +3869,38 @@ static void YouHideUIPostToggleNotification(void) {
 }
 
 %end
+
+#pragma mark - Initialize Shorts hooks
+
+%ctor {
+    @autoreleasepool {
+        id val = [[NSUserDefaults standardUserDefaults]
+                  objectForKey:@"YouHideUserInterface"];
+        BOOL enabled = val ? [val boolValue] : YES;
+        if (!enabled) return;
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [YouHideUIShortsEyeTarget sharedTarget];
+            YouHideUIInstallShortsHooks();
+
+            dispatch_after(
+                dispatch_time(DISPATCH_TIME_NOW,
+                    (int64_t)(1.0 * NSEC_PER_SEC)),
+                dispatch_get_main_queue(), ^{
+                    YouHideUIInstallShortsHooks();
+                });
+
+            [[NSNotificationCenter defaultCenter]
+             addObserverForName:UIApplicationDidBecomeActiveNotification
+             object:nil
+             queue:NSOperationQueue.mainQueue
+             usingBlock:^(__unused NSNotification *notification) {
+                YouHideUIInstallShortsHooks();
+            }];
+        });
+    }
+}
+
 
 YT_END_TOGGLE
 YT_SECTION_END
